@@ -375,6 +375,13 @@ export const autoCenterOptions: SegmentedOption[] = [
   { value: 'on', label: 'Stock' },
 ]
 
+// This changes how on-foot bindings are interpreted. It has no key capture.
+export const autoPadLayoutControl = {
+  key: 'autoPadLayout',
+  label: 'Automatic controller layout',
+  description: 'Match on-foot keyboard controls to the in-game controller layout. Turn off to use your button bindings directly.',
+} as const
+
 export const keybindGroups: KeybindGroupMeta[] = [
   {
     title: 'Native PC Actions',
@@ -399,8 +406,13 @@ export const keybindGroups: KeybindGroupMeta[] = [
       { key: 'BikeBoost', label: 'Motorbike Boost', pad: 'LS', description: 'Motorbike or moped: boost (LS) instead of drive-by aim (Mouse2 by default).' },
       { key: 'CinematicCamera', label: 'Vehicle Cinematic Camera', pad: 'D-Down+Menu', description: 'In a vehicle: toggles the cinematic camera (Y by default).' },
       { key: 'SoftTriggers', label: 'Soft Triggers (toggle)', pad: 'LT/RT analog', description: 'On foot: LMB / RMB press LT / RT gradually. On by themselves at the safe drill (T by default).' },
-      { key: 'AircraftPitchForward', label: 'Aircraft Pitch Forward', pad: 'LS Up', description: 'Lower the nose. Bind both pitch directions to use forward/back for throttle.' },
-      { key: 'AircraftPitchBack', label: 'Aircraft Pitch Back', pad: 'LS Down', description: 'Raise the nose. Clear either pitch direction to restore forward/back for pitch.' },
+      { key: 'AircraftPitchForward', label: 'Aircraft Pitch Forward', pad: 'LS Up', description: 'Lower the nose (left stick up) while piloting.' },
+      { key: 'AircraftPitchBack', label: 'Aircraft Pitch Back', pad: 'LS Down', description: 'Raise the nose (left stick down) while piloting.' },
+      { key: 'AircraftRollLeft', label: 'Aircraft Roll Left', pad: 'LS Left', description: 'Bank left (left stick left) while piloting.' },
+      { key: 'AircraftRollRight', label: 'Aircraft Roll Right', pad: 'LS Right', description: 'Bank right (left stick right) while piloting.' },
+      { key: 'AircraftThrottleUp', label: 'Aircraft Throttle Up', pad: 'RT', description: 'Speed up or climb while piloting.' },
+      { key: 'AircraftThrottleDown', label: 'Aircraft Throttle Down', pad: 'LT', description: 'Slow down or descend while piloting.' },
+      { key: 'AircraftFire', label: 'Aircraft Fire', pad: 'RB', description: "Fire the aircraft's weapon while piloting." },
       { key: 'AircraftGear', label: 'Aircraft Landing Gear', pad: 'LS', description: 'Toggle landing gear while piloting. This key takes priority over Quick Throw.' },
     ],
   },

@@ -25,12 +25,15 @@ function fixture() {
     savesExtra: null, saveSourcesRequest: 0, saveSourcesNotice: undefined, notice: undefined,
     updateInstalling: false, updateRevision: 0, cacheEdit: undefined, pathStates: { cacheDir: { state: 'ok' } },
     settingsRequest: 0, pathFields: [], icons: {},
-    bindingsRevision: 0, bindingsState: { keys: {} }, bindingsLoading: false, capturingBind: null, bindingsReloads: 0,
+    bindingsRevision: 0, bindingsState: { keys: {} }, bindingsSource: { path: 'A/bindings.ini' },
+    bindingsLoading: false, capturingBind: null, bindingsReloads: 0,
     settingValue: () => '', t: key => 'translated ' + key, tx: key => key, esc: String, backendText: String,
     el() {}, renderNotice() {}, updateSetupBadge() {}, flushPendingWrites() {}, saveConfig() {},
     refreshSettings() {}, refreshReady() {}, renderPane() { state.html = state.renderSaves() },
     refreshBindings() { state.bindingsReloads++ },
     open: async () => state.pick,
+    confirmImport: true,
+    ask: async () => state.confirmImport,
     invoke(command, args) {
       const request = Promise.withResolvers()
       requests.push({ command, args, ...request })
@@ -111,10 +114,28 @@ test('validation finishing on Setup replaces the destination immediately and rej
   await change
 })
 
+test('a data folder change refreshes only bindings that follow the default location', async () => {
+  for (const file of ['', 'custom.ini', 'missing.ini']) {
+    const s = fixture()
+    s.config.paths.bindings = file
+    const pinned = file === 'custom.ini'
+    if (pinned) s.bindingsSource.path = file
+    const initial = s.bindingsState
+    const change = s.changePath('dataDir', 'B')
+    s.requests.at(-1).resolve()
+    assert.ok(await change)
+    assert.equal(s.bindingsState, pinned ? initial : undefined)
+    assert.equal(s.bindingsReloads, pinned ? 0 : 1)
+    s.requests.at(-1).resolve([automatic])
+    await tick()
+  }
+})
+
 test('import success and late errors belong only to the original source and destination', async () => {
   const s = fixture()
   const button = { dataset: { source: 'source', destination: 'A' } }
   const imported = s.runAction('saves-import', button)
+  await tick()
   const first = s.requests.at(-1)
   assert.equal(first.command, 'import_saves')
   assert.equal(first.args.dataDir, 'A')
@@ -122,6 +143,7 @@ test('import success and late errors belong only to the original source and dest
   await imported
   assert.match(s.html, /imported into A/)
   const late = s.runAction('saves-import', button)
+  await tick()
   const second = s.requests.at(-1)
   const change = s.changePath('dataDir', 'B')
   s.requests.at(-1).resolve()
@@ -139,4 +161,13 @@ test('import success and late errors belong only to the original source and dest
   assert.match(s.renderSaves(), /late failure for A/)
   s.saveSources = [{ ...automatic, dataDir: 'different source' }]
   assert.doesNotMatch(s.renderSaves(), /late failure for A/)
+})
+
+test('declining the import confirmation leaves the saves alone (#1516)', async () => {
+  const s = fixture()
+  s.confirmImport = false
+  const before = s.requests.length
+  await s.runAction('saves-import', { dataset: { source: 'source', destination: 'A' } })
+  assert.equal(s.requests.length, before)
+  assert.equal(s.setupBusy, null)
 })

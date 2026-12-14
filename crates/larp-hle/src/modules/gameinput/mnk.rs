@@ -21,6 +21,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 
 use super::menumouse::UiMode;
+use super::taps::Taps;
 use super::{
     A, B, DOWN, KeyState, LEFT, LEFT_SHOULDER, LEFT_STICK, MENU, PadState, RIGHT, RIGHT_SHOULDER, RIGHT_STICK, UP,
     VIEW, X, Y,
@@ -72,11 +73,13 @@ const TAP_KEEP_US: u64 = 500_000;
 struct MouseButtons {
     bits: AtomicU32,
     pressed_at: [AtomicU64; 7],
+    focus_lost: AtomicBool,
 }
 
 static LATCHED: MouseButtons = MouseButtons {
     bits: AtomicU32::new(0),
     pressed_at: [const { AtomicU64::new(0) }; 7],
+    focus_lost: AtomicBool::new(false),
 };
 
 impl MouseButtons {
@@ -104,16 +107,21 @@ impl MouseButtons {
         held
     }
 
+    /// A release outside the client area may never reach the window (#1125,
+    /// Kal0s-design). Reconcile holds for both readers with the pad poll's
+    /// existing physical sample. Each reader still owns its unread clicks.
+    fn poll_pad(&self, physical: u32, now: u64) -> u32 {
+        self.bits.fetch_and(!0xff | physical, Relaxed);
+        physical | self.take(PAD_PRESS, now)
+    }
+
     fn clear(&self) {
         self.bits.store(0, Relaxed);
     }
 
-    /// Lets go of buttons the system no longer reports down. The window only
-    /// sees a button-up inside its client area or while it routes the mouse
-    /// itself, so a release it missed would hold the button (and the trigger
-    /// bound to it) until restart. A press still unread keeps its tap bits.
-    fn release_unheld(&self, physical: u32) {
-        self.bits.fetch_and(!(0xff & !physical), Relaxed);
+    fn lose_focus(&self) {
+        self.clear();
+        self.focus_lost.store(true, Release);
     }
 }
 
@@ -142,6 +150,17 @@ fn button_message(message: u32, wparam: usize) -> Option<(u8, bool)> {
         }
         _ => return None,
     })
+}
+
+// This branch consumes the window message before note_button. Keep the
+// click out of gameplay even if F10 closes the menu while it is still down.
+fn rebind_button(message: u32, wparam: usize, swallowed: &AtomicU32, captured: &AtomicU8) -> bool {
+    let Some((vk, true)) = button_message(message, wparam) else {
+        return false;
+    };
+    swallowed.fetch_or(1 << vk, Relaxed);
+    captured.store(vk, Release);
+    true
 }
 
 /// A mouse message from the window's loop. Returns whether it was a button's.
@@ -177,11 +196,15 @@ const BUTTONS: &[(&str, u32)] = &[
     ("DpadLeft", LEFT),
     ("DpadRight", RIGHT),
 ];
-/// Triggers, movement, look and the two aircraft pitch directions.
-const AXES: [&str; 12] = [
+/// Triggers, movement, look, then the pilot seat's own rows: pitch, roll,
+/// throttle (each a pair of directions) and fire.
+const AXES: [&str; 17] = [
     "LT", "RT", "MoveLeft", "MoveRight", "MoveDown", "MoveUp", "LookLeft", "LookRight", "LookDown", "LookUp",
-    "AircraftPitchForward", "AircraftPitchBack",
+    "AircraftPitchForward", "AircraftPitchBack", "AircraftRollLeft", "AircraftRollRight",
+    "AircraftThrottleDown", "AircraftThrottleUp", "AircraftFire",
 ];
+/// First pilot-seat row in [`AXES`]; every row from here is a flight control.
+const FLIGHT_AXES: usize = 10;
 
 /// The wheel as two pseudo virtual keys (0x0E and 0x0F are unassigned).
 const WHEEL_UP: u8 = 0x0E;
@@ -450,10 +473,13 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
     ControlMeta { key: "Handbrake", aliases: &[], label: "Driving Handbrake (A)", about: "Land-vehicle handbrake when KeyboardDriving=1 (boats keep Space=X to jump).", default_text: "Space" },
     ControlMeta { key: "AircraftYawLeft", aliases: &["aircraft_yaw_left", "YawLeft"], label: "Aircraft Yaw Left (X)", about: "Yaw left in aircraft when KeyboardDriving=1 (Space fires RB when Q is yaw).", default_text: "Q" },
     ControlMeta { key: "AircraftYawRight", aliases: &["aircraft_yaw_right", "YawRight"], label: "Aircraft Yaw Right (B)", about: "Yaw right in aircraft when KeyboardDriving=1 (default E; Delete disables).", default_text: "E" },
-    ControlMeta { key: "AircraftPitchForward", aliases: &[], label: "Aircraft Pitch Forward", about: "Lower the nose. Bind both pitch directions to use forward/back for throttle.", default_text: "none" },
-    ControlMeta { key: "AircraftPitchBack", aliases: &[], label: "Aircraft Pitch Back", about: "Raise the nose. Clear either pitch direction to restore forward/back for pitch.", default_text: "none" },
-    ControlMeta { key: "AircraftAccelerate", aliases: &["aircraft_accelerate", "AircraftThrottleUp"], label: "Aircraft Accelerate (RT)", about: "Piloting: throttle up (RT). Empty: MoveUp while pitch is on its own keys. Several keys allowed.", default_text: "" },
-    ControlMeta { key: "AircraftDecelerate", aliases: &["aircraft_decelerate", "AircraftThrottleDown"], label: "Aircraft Decelerate (LT)", about: "Piloting: throttle down / brake (LT). Empty: MoveDown while pitch is on its own keys. Several keys allowed.", default_text: "" },
+    ControlMeta { key: "AircraftPitchForward", aliases: &[], label: "Aircraft Pitch Forward", about: "Lower the nose (left stick up) while piloting.", default_text: "W" },
+    ControlMeta { key: "AircraftPitchBack", aliases: &[], label: "Aircraft Pitch Back", about: "Raise the nose (left stick down) while piloting.", default_text: "S" },
+    ControlMeta { key: "AircraftRollLeft", aliases: &[], label: "Aircraft Roll Left", about: "Bank left (left stick left) while piloting.", default_text: "A" },
+    ControlMeta { key: "AircraftRollRight", aliases: &[], label: "Aircraft Roll Right", about: "Bank right (left stick right) while piloting.", default_text: "D" },
+    ControlMeta { key: "AircraftThrottleUp", aliases: &[], label: "Aircraft Throttle Up (RT)", about: "Speed up or climb while piloting.", default_text: "Shift" },
+    ControlMeta { key: "AircraftThrottleDown", aliases: &[], label: "Aircraft Throttle Down (LT)", about: "Slow down or descend while piloting.", default_text: "Ctrl" },
+    ControlMeta { key: "AircraftFire", aliases: &[], label: "Aircraft Fire (RB)", about: "Fire the aircraft's weapon while piloting.", default_text: "Space, Mouse1" },
     ControlMeta { key: "AircraftGear", aliases: &["aircraft_gear", "LandingGear"], label: "Aircraft Landing Gear (LS)", about: "Toggle landing gear while piloting. This key takes priority over Quick Throw.", default_text: "G" },
     ControlMeta { key: "Headlights", aliases: &["headlights"], label: "Vehicle Headlights (Native)", about: "Native PC headlights toggle in cars without ducking (requires NativeActions=1).", default_text: "H" },
     ControlMeta { key: "QuickThrow", aliases: &["quick_throw"], label: "Quick Throw / Detonate", about: "Native PC quick-throw while aiming and detonate explosives (requires NativeActions=1).", default_text: "G" },
@@ -493,8 +519,8 @@ WheelWeaponSwitch = 1
 WheelZoom = 1
 PhoneWheel = 1
 RadioWS = 1
-# 0 sends the keys as bound instead of following the title's controller layout.
-AutoPadLayout = 1
+# 0 (default) sends the keys as bound, as up to 0.6.3; 1 follows the title's controller layout.
+AutoPadLayout = 0
 Headlights = H
 QuickThrow = G
 SwitchShoulder = X
@@ -504,12 +530,14 @@ Horn = N
 Handbrake = Space
 AircraftYawLeft = Q
 AircraftYawRight = E
-AircraftPitchForward = none
-AircraftPitchBack = none
+AircraftPitchForward = W
+AircraftPitchBack = S
+AircraftRollLeft = A
+AircraftRollRight = D
+AircraftThrottleUp = Shift
+AircraftThrottleDown = Ctrl
+AircraftFire = Space, Mouse1
 AircraftGear = G
-# Own throttle keys while piloting, e.g. AircraftAccelerate = R, Num9 (unset: MoveUp / MoveDown)
-# AircraftAccelerate =
-# AircraftDecelerate =
 Focus = CapsLock, Mouse4
 RightStickMouse = Alt
 VehicleMenu = LAlt
@@ -575,6 +603,22 @@ pub(crate) fn vehicle_settings() -> Option<VehicleSettings> {
     load_bindings().map(|b| b.vehicle)
 }
 
+/// `VehicleAutoCenter` from bindings.ini while mouse and keyboard is off (`Enabled = 0`
+/// or `LARP_MNK=0`): it is a vehicle camera setting, so it still applies to a controller
+/// (#1751). `None` while mouse and keyboard is on (see [`vehicle_settings`]) or when the
+/// file is missing or does not parse.
+pub(crate) fn auto_center_without_mnk() -> Option<crate::vehicle::AutoCenterMode> {
+    if store().is_some() {
+        return None;
+    }
+    let (path, exists) = configured_path();
+    if !exists {
+        return None;
+    }
+    let text = std::fs::read_to_string(&path).ok()?;
+    parse(&text).ok().map(|b| b.vehicle.auto_center)
+}
+
 /// Surgical native-action bridge settings; `None` while mouse and keyboard is off.
 pub(crate) fn native_action_settings() -> Option<NativeActionSettings> {
     load_bindings().map(|b| b.native_actions)
@@ -615,7 +659,8 @@ struct Bindings {
     aim: AimSettings,
     vehicle: VehicleSettings,
     native_actions: NativeActionSettings,
-    /// Follow the title's controller layout on foot and in vehicles (#1202).
+    /// Follow the title's controller layout on foot and in vehicles (#1202). Off by
+    /// default: following it changed keycaps and keys in prompts (#1473, #1569, #1638).
     auto_pad_layout: bool,
     prompts: PromptMode,
     /// 1-button Focus / Special (`LS + RS` simultaneously; default CapsLock).
@@ -623,8 +668,9 @@ struct Bindings {
     /// Land-vehicle handbrake key (`Seat::Driver` -> `A`; default Space; yields to `X`
     /// on boats for boat-to-boat jump and in Cinematic Camera for Auto Drive).
     handbrake: u8,
-    /// Land buttons needing filtered keys when no driving action claims them.
+    /// Buttons needing filtered keys when no driving action claims them.
     land_literals: Vec<u8>,
+    boat_literals: Vec<u8>,
     horn: u8,
     /// Aircraft yaw left / right keys (`Seat::AircraftPilot` -> `X` / `B`; default Q / E).
     aircraft_yaw_left: u8,
@@ -640,8 +686,6 @@ struct Bindings {
     /// Driving lean keys (`LeanForward` / `LeanBack`, default Shift / Ctrl):
     /// while driving they only lean, their pad buttons rest.
     lean: [Vec<u8>; 2],
-    /// `AircraftAccelerate` / `AircraftDecelerate`: RT / LT while piloting.
-    aircraft_throttle: [Vec<u8>; 2],
     /// `CinematicCamera`: in a vehicle, D-Pad Down held + Menu tapped.
     cinematic_camera: u8,
     /// `BikeBoost`: LS on a motorbike / moped.
@@ -668,63 +712,109 @@ struct Bindings {
     trigger_trim: [[u8; 2]; 2],
 }
 
-/// Resolve collisions once per bindings revision. Keep the original lists for
-/// F10, including alternates that may become available after another edit.
+/// The pilot seat's rows, resolved once per bindings revision. Keep the original
+/// lists in `axes` for F10, including alternates that may become usable later.
+/// An empty row (or pair) falls back to the on-foot binding it stands in for.
 #[derive(Default)]
 struct FlightControls {
+    /// Forward (nose down, left stick up) and back.
     pitch: [Vec<u8>; 2],
+    /// Left and right (left stick X).
+    roll: [Vec<u8>; 2],
+    /// Down (LT) and up (RT).
+    throttle: [Vec<u8>; 2],
+    /// RB.
+    fire: Vec<u8>,
     gear: u8,
     consumed: Vec<u8>,
+    /// Fire's keys: claimed only while piloting, so Space still picks a camera
+    /// in Quick Navigation.
+    fire_consumed: Vec<u8>,
+    /// Space as fire (RB) when yaw took RB and no fire row is bound (#1164).
+    fire_fallback: u8,
+    caps: larp_game::prompts::KeyCapLayout,
 }
 
 impl FlightControls {
     fn resolve(b: &Bindings) -> Self {
         let overlaps = |a, b| key_sides(a).iter().any(|side| key_sides(b).contains(side));
-        let occupied = |vk| {
-            // F5–F10 and the sensitivity brackets run before gameplay sampling
-            // or change modes. They cannot supply a reliable flight control.
-            if matches!(vk, 0x74..=0x79 | 0xDB | 0xDD) {
-                return true;
-            }
-            [b.aircraft_yaw_left, b.aircraft_yaw_right, b.right_stick_mouse].into_iter()
-                .chain(b.axes[..10].iter().flatten().copied())
-                .chain(b.focus.iter().copied())
-                .any(|other| overlaps(vk, other))
+        // F5–F10 and the sensitivity brackets run before gameplay sampling or change
+        // modes; yaw, the mouse right-stick modifier and Focus keep their own keys.
+        let reserved = |vk| {
+            matches!(vk, 0x74..=0x79 | 0xDB | 0xDD)
+                || [b.aircraft_yaw_left, b.aircraft_yaw_right, b.right_stick_mouse].into_iter()
+                    .chain(b.focus.iter().copied())
+                    .any(|other| other != 0 && overlaps(vk, other))
         };
-        // Don't take a custom exit, camera or other button for landing gear.
-        let mut flight = Self::default();
-        if !occupied(b.aircraft_gear)
+        let usable = |keys: &[u8]| keys.iter().copied().filter(|&vk| vk != 0 && !reserved(vk)).collect::<Vec<_>>();
+        // A pair works only with both directions bound and no key in both.
+        let pair = |first: usize, second: usize| {
+            let (a, b2) = (usable(&b.axes[first]), usable(&b.axes[second]));
+            if a.is_empty() || b2.is_empty() || a.iter().any(|&x| b2.iter().any(|&y| overlaps(x, y))) {
+                [Vec::new(), Vec::new()]
+            } else {
+                [a, b2]
+            }
+        };
+        let mut flight = Self {
+            pitch: pair(FLIGHT_AXES, FLIGHT_AXES + 1),
+            roll: pair(FLIGHT_AXES + 2, FLIGHT_AXES + 3),
+            throttle: pair(FLIGHT_AXES + 4, FLIGHT_AXES + 5),
+            fire: usable(&b.axes[FLIGHT_AXES + 6]),
+            ..Self::default()
+        };
+        // Landing gear: not a key the other pilot rows or a custom exit/camera use.
+        let taken = |vk| {
+            reserved(vk)
+                || flight.pitch.iter().chain(&flight.roll).chain(&flight.throttle).flatten()
+                    .chain(&flight.fire)
+                    .any(|&other| overlaps(vk, other))
+        };
+        if b.aircraft_gear != 0
+            && !taken(b.aircraft_gear)
             && !b.buttons.iter().any(|&(key, bit)| bit != LEFT_STICK && overlaps(key, b.aircraft_gear))
         {
             flight.gear = b.aircraft_gear;
         }
-        for (direction, keys) in flight.pitch.iter_mut().enumerate() {
-            for &vk in &b.axes[10 + direction] {
-                // Stock Shift/A and Ctrl/LS yield only the side used for pitch.
-                let conflicts = b.buttons.iter().any(|&(key, bit)| {
-                    overlaps(vk, key) && !(bit == A && overlaps(vk, 0x10))
-                        && !(bit == LEFT_STICK && overlaps(vk, 0x11) && flight.gear != 0)
-                });
-                if !conflicts && !occupied(vk) && !overlaps(vk, flight.gear)
-                    && !b.axes[11 - direction].iter().any(|&other| overlaps(vk, other))
-                {
-                    keys.push(vk);
-                }
-            }
-        }
-        if flight.pitch.iter().any(Vec::is_empty) {
-            // A missing or unusable direction keeps the original stick and triggers.
-            flight.pitch = Default::default();
-        } else {
-            for &vk in b.axes[4..6].iter().chain(&flight.pitch).flatten() {
-                flight.consumed.extend(key_sides(vk));
-            }
-        }
-        if flight.gear != 0 {
-            flight.consumed.extend(key_sides(flight.gear));
-        }
-        for &vk in b.aircraft_throttle.iter().flatten() {
+        let claimed: Vec<u8> = flight.pitch.iter().chain(&flight.roll).chain(&flight.throttle).flatten()
+            .copied()
+            .chain((flight.gear != 0).then_some(flight.gear))
+            .collect();
+        for vk in claimed {
             flight.consumed.extend(key_sides(vk));
+        }
+        for &vk in &flight.fire {
+            flight.fire_consumed.extend(key_sides(vk));
+        }
+        // Resolve the existing pilot-only Space fallback once, so its
+        // prompt and its button use the same decision (#1164, cf. #1084).
+        let yaw = [b.aircraft_yaw_left, b.aircraft_yaw_right];
+        let yaw_stole_rb = b.buttons.iter().any(|&(vk, bit)| {
+            bit == RIGHT_SHOULDER && vk != 0 && yaw.contains(&vk)
+        });
+        let space_is_only_x = b.buttons.contains(&(0x20, X))
+            && !b.buttons.iter().any(|&(vk, bit)| vk == 0x20 && bit != X);
+        // A fire row replaces the fallback; the caps still trade places when
+        // Space fires and Q yaws, as with the stock rows.
+        let space_fires = if flight.fire.is_empty() {
+            yaw_stole_rb && space_is_only_x && !yaw.contains(&0x20)
+        } else {
+            flight.fire.iter().any(|&vk| overlaps(vk, 0x20)) && yaw_stole_rb && space_is_only_x
+        };
+        if space_fires {
+            if flight.fire.is_empty() {
+                flight.fire_fallback = 0x20;
+            }
+            // The stock X and RB caps already carry Space and Q. Swap them
+            // only when those exact primary keys trade places in flight.
+            let first = |bit| b.buttons.iter().find(|&&(_, button)| button == bit).map(|&(vk, _)| vk);
+            if first(X) == Some(0x20) && first(RIGHT_SHOULDER) == Some(b.aircraft_yaw_left)
+                && flight.remaining(0x20) != 0 && flight.remaining(b.aircraft_yaw_left) != 0
+            {
+                flight.caps = larp_game::prompts::KeyCapLayout::foot(|source| match source {
+                    7 => 11, 11 => 7, other => other,
+                });
+            }
         }
         flight
     }
@@ -732,8 +822,18 @@ impl FlightControls {
     /// Remove only claimed physical keys, e.g. RShift still works for a
     /// generic Shift action when only LShift is used for pitch.
     fn remaining(&self, vk: u8) -> u8 {
+        self.remaining_in(vk, &[])
+    }
+
+    /// [`Self::remaining`], also without fire's keys (while piloting).
+    fn remaining_piloting(&self, vk: u8) -> u8 {
+        self.remaining_in(vk, &self.fire_consumed)
+    }
+
+    fn remaining_in(&self, vk: u8, extra: &[u8]) -> u8 {
+        let claimed = |side| self.consumed.contains(&side) || extra.contains(&side);
         let [l, r] = key_sides(vk);
-        match (self.consumed.contains(&l), self.consumed.contains(&r)) {
+        match (claimed(l), claimed(r)) {
             (true, true) => 0,
             (true, false) => r,
             (false, true) => l,
@@ -910,8 +1010,8 @@ fn upsert_ini_key(text: &str, key_name: &str, aliases: &[&str], value: &str) -> 
         out_lines.push(format!("{key_name} = {value}"));
         // F10 shows both defaults for files predating pitch controls. Keep
         // the other displayed key when writing the first explicit direction.
-        if let Some(direction) = AXES[10..].iter().position(|key| key.eq_ignore_ascii_case(key_name)) {
-            let counterpart = AXES[11 - direction];
+        if let Some(direction) = AXES[FLIGHT_AXES..FLIGHT_AXES + 2].iter().position(|key| key.eq_ignore_ascii_case(key_name)) {
+            let counterpart = AXES[FLIGHT_AXES + 1 - direction];
             if !out_lines.iter().any(|line| {
                 line.split_once('=').is_some_and(|(lhs, _)| lhs.trim().eq_ignore_ascii_case(counterpart))
             }) && let Some(meta) = CONTROLS.iter().find(|m| m.key == counterpart) {
@@ -983,11 +1083,12 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         aim: AimSettings::default(),
         vehicle: VehicleSettings::default(),
         native_actions: NativeActionSettings::default(),
-        auto_pad_layout: true,
+        auto_pad_layout: false,
         prompts: PromptMode::default(),
         focus: vec![0x14],
         handbrake: 0x20,
         land_literals: Vec::new(),
+        boat_literals: Vec::new(),
         horn: b'N',
         aircraft_yaw_left: b'Q',
         aircraft_yaw_right: b'E',
@@ -996,7 +1097,6 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         right_stick_mouse: 0x12,
         vehicle_menu: 0xA4,
         lean: [vec![0x10], vec![0x11]],
-        aircraft_throttle: [Vec::new(), Vec::new()],
         cinematic_camera: b'Y',
         soft_triggers: b'T',
         soft_auto: true,
@@ -1010,7 +1110,7 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
     };
     let mut focus_explicit = false;
     let mut horn_explicit = false;
-    let mut pitch_explicit = false;
+    let mut flight_explicit = [false; AXES.len() - FLIGHT_AXES];
     for (i, line) in file.trim_start_matches('\u{FEFF}').lines().enumerate() {
         let line = line.split('#').next().unwrap_or("").trim();
         if line.is_empty() || (line.starts_with('[') && line.ends_with(']')) {
@@ -1054,6 +1154,14 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
             b.prompts = PromptMode::parse(input).ok_or_else(err)?;
             continue;
         }
+        // `FollowPadLayout` is the name test builds of the keyboard work used.
+        if out.eq_ignore_ascii_case("AutoPadLayout")
+            || out.eq_ignore_ascii_case("auto_pad_layout")
+            || out.eq_ignore_ascii_case("FollowPadLayout")
+        {
+            b.auto_pad_layout = flag(input).ok_or_else(err)?;
+            continue;
+        }
         if out.eq_ignore_ascii_case("KeyboardDriving") || out.eq_ignore_ascii_case("keyboard_driving") {
             b.vehicle.keyboard_driving = flag(input).ok_or_else(err)?;
             continue;
@@ -1064,11 +1172,6 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         }
         if out.eq_ignore_ascii_case("NativeActions") || out.eq_ignore_ascii_case("native_actions") {
             b.native_actions.enabled = flag(input).ok_or_else(err)?;
-            continue;
-        }
-        // `FollowPadLayout` is the name test builds of the keyboard work used.
-        if out.eq_ignore_ascii_case("AutoPadLayout") || out.eq_ignore_ascii_case("FollowPadLayout") {
-            b.auto_pad_layout = flag(input).ok_or_else(err)?;
             continue;
         }
         if out.eq_ignore_ascii_case("WheelWeaponSwitch") || out.eq_ignore_ascii_case("wheel_weapon_switch") {
@@ -1136,18 +1239,6 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
             if !is_unbound(input) {
                 let keys = input.split(',').map(|k| key(k).ok_or_else(err)).collect::<Result<Vec<_>, _>>()?;
                 b.lean[direction].extend(keys);
-            }
-            continue;
-        }
-        let throttle = ["AircraftAccelerate", "AircraftDecelerate"].iter().position(|name| {
-            out.eq_ignore_ascii_case(name)
-                || CONTROLS.iter().any(|m| m.key == *name && m.aliases.iter().any(|a| out.eq_ignore_ascii_case(a)))
-        });
-        if let Some(direction) = throttle {
-            b.aircraft_throttle[direction].clear();
-            if !is_unbound(input) && !input.trim().is_empty() {
-                let keys = input.split(',').map(|k| key(k).ok_or_else(err)).collect::<Result<Vec<_>, _>>()?;
-                b.aircraft_throttle[direction].extend(keys);
             }
             continue;
         }
@@ -1290,13 +1381,32 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         } else if let Some(bit) = target_btn {
             b.buttons.extend(keys.into_iter().map(|k| (k, bit)));
         } else if let Some(index) = target_axis {
-            pitch_explicit |= index >= 10;
+            if index >= FLIGHT_AXES {
+                flight_explicit[index - FLIGHT_AXES] = true;
+            }
             b.axes[index].extend(keys);
         }
     }
-    // Default flying keeps WASD on the left stick; bind both pitch directions
-    // explicitly to separate throttle (W/S) and pitch.
-    let _ = pitch_explicit;
+    // Pilot rows a file leaves out take their defaults. A file that bound pitch
+    // itself (Shift/Ctrl before these rows existed) used W/S as throttle: keep that.
+    let legacy_pitch = flight_explicit[0] && flight_explicit[1]
+        && !b.axes[FLIGHT_AXES].is_empty() && !b.axes[FLIGHT_AXES + 1].is_empty()
+        && !b.axes[FLIGHT_AXES].contains(&b'W');
+    for (row, explicit) in flight_explicit.iter().enumerate() {
+        if *explicit {
+            continue;
+        }
+        let index = FLIGHT_AXES + row;
+        b.axes[index] = match AXES[index] {
+            "AircraftThrottleDown" if legacy_pitch => b.axes[4].clone(),
+            "AircraftThrottleUp" if legacy_pitch => b.axes[5].clone(),
+            name => CONTROLS
+                .iter()
+                .find(|m| m.key == name)
+                .map(|m| m.default_text.split(',').filter_map(key).collect())
+                .unwrap_or_default(),
+        };
+    }
     b.flight = FlightControls::resolve(&b);
     let occupied = |key| {
         b.buttons.iter().any(|&(vk, _)| vk == key)
@@ -1325,20 +1435,23 @@ fn decode_bindings(file: &str) -> Result<(Bindings, bool), String> {
         [light_key(0, b'7'), light_key(0, b'8')],
         [light_key(1, b'9'), light_key(1, b'0')],
     ];
-    if b.handbrake != 0 {
-        // If the handbrake moves, A is a literal button too. Its normal
-        // first key can be a lean or sprint key that never sends A here.
-        if literal_keys(&b, A).next().is_some() {
-            b.land_literals.push(6);
+    // Lean and horn consume keys on both seats. Boats keep the land
+    // handbrake key (normally Space for X). Only substitute a filtered
+    // cap on a boat if the usual first key really is taken there.
+    for (bit, source) in [(A, 6), (B, 5), (X, 7)] {
+        let first = b.buttons.iter().find(|&&(_, button)| button == bit).map(|&(vk, _)| vk);
+        let has_literal = literal_keys(&b, bit).next().is_some();
+        let taken_on_both = first.is_some_and(|vk| lean_key(&b, vk) || vk == b.horn);
+        if has_literal && taken_on_both {
+            b.boat_literals.push(source);
         }
-        if b.buttons.contains(&(b.handbrake, B)) {
-            b.land_literals.push(5);
+        if bit == A {
+            if has_literal && (b.handbrake != 0 || taken_on_both) {
+                b.land_literals.push(source);
+            }
+        } else if b.buttons.iter().any(|&(vk, button)| button == bit && reserved_land_key(&b, vk)) {
+            b.land_literals.push(source);
         }
-    }
-    // A held X prompt needs a usable key even if the rider moved or
-    // disabled the handbrake. Horn and lean still consume their keys.
-    if b.buttons.iter().any(|&(vk, bit)| bit == X && reserved_land_key(&b, vk)) {
-        b.land_literals.push(7);
     }
     Ok((b, has_actions))
 }
@@ -1658,13 +1771,22 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     bound_keys_of(&b)
 }
 
+// Keep inputs and captions on the same on-foot layout (#1202, @hodenbaer in #1201).
+fn on_foot_layout(b: &Bindings, layout: PadLayout) -> (PadLayout, larp_game::prompts::KeyCapLayout) {
+    use larp_game::prompts::KeyCapLayout;
+    if !b.auto_pad_layout || layout == PadLayout::default() {
+        return (PadLayout::default(), KeyCapLayout::default());
+    }
+    (layout, KeyCapLayout::foot(|source| layout.source(source)))
+}
+
 fn driving_caps(b: &Bindings, seat: Seat, layout: PadLayout) -> larp_game::prompts::KeyCapLayout {
     // Boats free the handbrake binding. If it becomes the first usable fire
     // key, reuse its prebuilt cap at the actual fire destination.
     let boat_fire = seat == Seat::BoatDriver && b.handbrake != 0
         && driving_fire_keys(b, 0).next() == Some(b.handbrake);
     // The inverse considers these only after reserving all action destinations.
-    let literal = if seat == Seat::Driver { b.land_literals.as_slice() } else { &[] };
+    let literal = if seat == Seat::Driver { &b.land_literals } else { &b.boat_literals };
     larp_game::prompts::KeyCapLayout::driving_with_literals(|source| match source {
         6 if boat_fire => Some(layout.source(11)),
         11 if boat_fire => None,
@@ -1749,6 +1871,13 @@ fn bound_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
         )
     };
     let axis = |idx: usize| -> Vec<u8> { dedup(b.axes[idx].clone()) };
+    // The same cap names menu Confirm and on-foot A. Only direct A keys
+    // work in menus, so keep movement-only sprint keys as label fallbacks.
+    let mut a_keys = btn(A);
+    if !b.sprint.is_empty() && matches!(b.sprint_mode, SprintMode::TapA | SprintMode::HoldA) {
+        a_keys.extend_from_slice(&b.sprint);
+        a_keys = dedup(a_keys);
+    }
     // D-Pad Left's prompts are the vehicle menu's: its key (Alt) first.
     let left_keys = if b.vehicle_menu != 0 {
         let mut keys = vec![b.vehicle_menu];
@@ -1760,7 +1889,7 @@ fn bound_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
     vec![
         (C::Menu, btn(MENU)),
         (C::View, btn(VIEW)),
-        (C::A, btn(A)),
+        (C::A, a_keys),
         (C::B, btn(B)),
         (C::X, btn(X)),
         (C::Y, btn(Y)),
@@ -2044,6 +2173,14 @@ fn zoom_buttons(wheel_key: Option<u8>) -> u32 {
     }
 }
 
+pub(crate) fn auto_pad_layout_enabled() -> bool {
+    load_bindings().is_some_and(|b| b.auto_pad_layout)
+}
+
+pub(crate) fn set_auto_pad_layout(on: bool) -> Result<PathBuf, String> {
+    mutate_key("AutoPadLayout", &["auto_pad_layout", "FollowPadLayout"], if on { "1" } else { "0" })
+}
+
 pub(crate) fn format_binding(control_key: &str) -> String {
     let Some(b) = load_bindings() else {
         return "(off)".to_owned();
@@ -2069,12 +2206,6 @@ pub(crate) fn format_binding(control_key: &str) -> String {
     }
     if control_key.eq_ignore_ascii_case("LeanBack") || control_key.eq_ignore_ascii_case("BikeLeanBack") {
         return fmt_list(&b.lean[1]);
-    }
-    if control_key.eq_ignore_ascii_case("AircraftAccelerate") {
-        return fmt_list(&b.aircraft_throttle[0]);
-    }
-    if control_key.eq_ignore_ascii_case("AircraftDecelerate") {
-        return fmt_list(&b.aircraft_throttle[1]);
     }
     if control_key.eq_ignore_ascii_case("Horn") {
         return fmt_one(b.horn);
@@ -2427,6 +2558,15 @@ fn recenter(hwnd: HWND, centered: bool) -> Option<[i32; 2]> {
 }
 
 impl Mouse {
+    fn sync_window(&mut self, window: usize, buttons: &MouseButtons, taps: &mut Taps) {
+        // Focus can leave and return to the same HWND between polls. Reset
+        // both analog state and unread presses before sampling any new clicks.
+        if buttons.focus_lost.swap(false, Acquire) || self.window != window {
+            *self = Self { window, ..Default::default() };
+            taps.reset();
+        }
+    }
+
     fn update_look(&mut self, delta: [i32; 2], now: Instant, elapsed: Duration, sensitivity: f32) {
         if delta != [0, 0] {
             self.last_motion = Some(now);
@@ -2586,26 +2726,21 @@ fn eval_pad(
         && b.buttons
             .iter()
             .any(|&(vk, bit)| bit == DOWN && !(leaning && lean_key(b, vk)) && other_held(vk));
-    // Lean consumes Ctrl and Shift while driving (#814). Keep non-lean
-    // LS mappings working for players who already moved their horn (#278).
-    let horn_active = driving && !cinematic && !quick_nav_held && !radial_wheel && b.horn != 0;
-    let handbrake_active =
-        in_world && seat == Seat::Driver && !cinematic && !quick_nav_held && b.handbrake != 0;
+    // The wheel shows literal button caps. Give it Space, Shift and Ctrl
+    // while keeping steering, throttle and brake available.
+    let driving_buttons = driving && !radial_wheel;
+    let driving_shortcuts = driving_buttons && !cinematic && !quick_nav_held;
+    let horn_active = driving_shortcuts && b.horn != 0;
+    let handbrake_active = driving_shortcuts && seat == Seat::Driver && b.handbrake != 0;
     let piloting = flying && !quick_nav_held;
+    // While piloting, fire's keys press nothing else either.
+    let other_held = |vk| {
+        let key = if piloting { b.flight.remaining_piloting(vk) } else if flying { b.flight.remaining(vk) } else { vk };
+        key != 0 && held(key)
+    };
     let yaw_left_vk = if piloting { b.aircraft_yaw_left } else { 0 };
     let yaw_right_vk = if piloting { b.aircraft_yaw_right } else { 0 };
-    let yaw_stole_rb = piloting
-        && b.buttons.iter().any(|&(vk, bit)| {
-            bit == RIGHT_SHOULDER && vk != 0 && (vk == yaw_left_vk || vk == yaw_right_vk)
-        });
-    let space_is_only_x = b.buttons.iter().any(|&(vk, bit)| vk == 0x20 && bit == X)
-        && !b.buttons.iter().any(|&(vk, bit)| vk == 0x20 && bit != X);
-    let shoot_fallback_vk =
-        if yaw_stole_rb && space_is_only_x && yaw_left_vk != 0x20 && yaw_right_vk != 0x20 {
-            0x20
-        } else {
-            0
-        };
+    let shoot_fallback_vk = if piloting { b.flight.fire_fallback } else { 0 };
     // While aiming on foot with `NativeActions = 1`, suppress the `SwitchShoulder` key
     // (default `X`) from pressing Xbox pad buttons (e.g. `X = Space, X`) so it only fires
     // native `INPUT_SWITCH_SHOULDER` without jumping/rolling/reloading.
@@ -2706,27 +2841,26 @@ fn eval_pad(
         buttons |= sprint_buttons;
     }
     let mut left_y = move_up - move_down;
+    let mut left_x = move_right - move_left;
 
     if flying {
-        // `AircraftAccelerate` / `AircraftDecelerate` (empty: MoveUp / MoveDown
-        // once pitch has keys of its own, as in 0.7.0).
-        let [accelerate, decelerate] = &b.aircraft_throttle;
-        if !accelerate.is_empty() {
-            right_trigger = right_trigger.max(axis(accelerate));
+        // Each bound pilot row replaces what it stands in for; its keys are claimed
+        // (`FlightControls::remaining`), so they press nothing else while piloting.
+        let f = &b.flight;
+        if !f.pitch[0].is_empty() {
+            left_y = axis(&f.pitch[0]) - axis(&f.pitch[1]);
         }
-        if !decelerate.is_empty() {
-            left_trigger = left_trigger.max(axis(decelerate));
+        if !f.roll[0].is_empty() {
+            left_x = axis(&f.roll[1]) - axis(&f.roll[0]);
         }
-        if !b.flight.pitch[0].is_empty() {
-            if accelerate.is_empty() {
-                right_trigger = right_trigger.max(move_up);
-            }
-            if decelerate.is_empty() {
-                left_trigger = left_trigger.max(move_down);
-            }
-            left_y = axis(&b.flight.pitch[0]) - axis(&b.flight.pitch[1]);
+        if !f.throttle[0].is_empty() {
+            left_trigger = left_trigger.max(axis(&f.throttle[0]));
+            right_trigger = right_trigger.max(axis(&f.throttle[1]));
         }
-        if b.flight.gear != 0 && held(b.flight.gear) {
+        if piloting && f.fire.iter().copied().any(&held) {
+            buttons |= RIGHT_SHOULDER;
+        }
+        if f.gear != 0 && held(f.gear) {
             buttons |= LEFT_STICK;
         }
     }
@@ -2750,7 +2884,7 @@ fn eval_pad(
                 vehicle_actions |= RIGHT_SHOULDER;
             }
             // Keep explicit pad keys in other contexts (radial / quick nav).
-            if !radial_wheel && !quick_nav_held {
+            if driving_shortcuts {
                 vehicle_actions |= buttons & (Y | RIGHT_SHOULDER);
                 buttons &= !(Y | RIGHT_SHOULDER);
             }
@@ -2767,7 +2901,7 @@ fn eval_pad(
         // horn or handbrake consumes just that side. A generic Shift/Ctrl
         // binding consumes both physical keys.
         let lean_held = |direction: usize| {
-            b.lean[direction].iter().any(|&lean| {
+            driving_buttons && b.lean[direction].iter().any(|&lean| {
                 !driving_key(lean)
                     && key_sides(lean).into_iter().any(|vk| !driving_key(vk) && key_held(keys, vk))
             })
@@ -2791,7 +2925,7 @@ fn eval_pad(
     if in_world && b.focus.iter().copied().any(other_held) {
         buttons |= LEFT_STICK | RIGHT_STICK;
     }
-    let (left_x, left_y) = normalize_unit_circle(move_right - move_left, left_y);
+    let (left_x, left_y) = normalize_unit_circle(left_x, left_y);
     let (look_x, look_y) = normalize_unit_circle(look_right - look_left, look_up - look_down);
     PadState {
         buttons,
@@ -3028,7 +3162,7 @@ pub(super) struct Sample {
 
 /// The pad mouse and keyboard make now, `keys` the keyboard's held keys as
 /// the poll has them; `None` while off.
-pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
+pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     let b = load_bindings()?;
     let b = b.as_ref();
     let mut m = mouse();
@@ -3040,6 +3174,9 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
         crate::mouselook::set_captured(hwnd, false);
         crate::mouselook::set_right_stick_override(false);
         crate::mouselook::set_stick_routed(false);
+        if m.window != 0 {
+            super::menumouse::cancel();
+        }
         *m = Mouse::default();
         *wheel() = Wheel::default();
         crate::native_actions::clear_wheel();
@@ -3052,9 +3189,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
         forget_buttons();
         return Some(Sample { pad: PadState::default(), retain_taps: false });
     }
-    if m.window != hwnd as usize {
-        *m = Mouse { window: hwnd as usize, ..Default::default() };
-    }
+    m.sync_window(hwnd as usize, &LATCHED, taps);
     // The mouse buttons held now, a bit per virtual key.
     // SAFETY: plain Win32 queries.
     let physical = [1u8, 2, 4, 5, 6]
@@ -3084,8 +3219,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
     FOCUS_CLICK.fetch_and(physical, Relaxed);
     SWALLOWED.fetch_and(physical, Relaxed);
     let swallowed = ignored_buttons() & physical;
-    LATCHED.release_unheld(physical);
-    let mouse_buttons = physical | LATCHED.take(PAD_PRESS, super::now());
+    let mouse_buttons = LATCHED.poll_pad(physical, super::now());
     let ui_pad = super::menumouse::pad(ui, physical);
     let now = Instant::now();
     let wheel_key = wheel().poll(wheel_ms());
@@ -3290,31 +3424,35 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
     m.triggers.step(now, mode, [aiming, b.axes[1].iter().copied().any(&held)], mode.trim(b, held));
     let on_foot = foot_gameplay && !any_cinematic && !minigame_override && !analog;
     let mut gameplay_controls = GameplayControls::default();
-    // `AutoPadLayout = 0` (#1202): bindings.ini names the pad buttons
-    // literally, whatever controller layout the game is set to (as 0.6.3).
-    let follow = |layout: PadLayout| if b.auto_pad_layout { layout } else { PadLayout::default() };
-    if on_foot {
-        gameplay_controls.layout = if b.auto_pad_layout {
-            crate::native_actions::pad_layout(Seat::None)
+    // `AutoPadLayout = 0`: a scripted scene's temporary on-foot layout is
+    // still followed from the player's usual one (Shift still sprints).
+    // Menus, quick navigation, F5 and physical pads retain their own icons.
+    let caps = if on_foot {
+        let (layout, caps) = if b.auto_pad_layout {
+            on_foot_layout(b, crate::native_actions::pad_layout(Seat::None))
         } else {
-            // A scripted scene's temporary layout, from the player's usual one.
-            crate::native_actions::literal_foot_layout()
+            let layout = crate::native_actions::literal_foot_layout();
+            let caps = if layout == PadLayout::default() {
+                larp_game::prompts::KeyCapLayout::default()
+            } else {
+                larp_game::prompts::KeyCapLayout::foot(|source| layout.source(source))
+            };
+            (layout, caps)
         };
+        gameplay_controls.layout = layout;
         gameplay_controls.shoulder_bound = crate::native_actions::shoulder_bound();
         gameplay_controls.sprint_tap_release = sprint_tap_release && !unlocked && !positional_stick;
+        caps
     } else if in_world && driving && !radial_wheel && !quick_nav && !any_cinematic {
-        gameplay_controls.layout = follow(crate::native_actions::pad_layout(seat));
-    }
-    // Select pre-rendered keyboard labels for these routes. Menus, the
-    // quick-nav overlay, aircraft, F5 and physical pads retain their own icons.
-    let layout = gameplay_controls.layout;
-    use larp_game::prompts::KeyCapLayout;
-    let caps = if on_foot && layout != PadLayout::default() {
-        KeyCapLayout::foot(|source| layout.source(source))
-    } else if in_world && driving && !radial_wheel && !quick_nav && !any_cinematic {
-        driving_caps(b, seat, layout)
+        // AutoPadLayout = 0 also sends the driving keys as bound (#1473, #1569, #1638).
+        if b.auto_pad_layout {
+            gameplay_controls.layout = crate::native_actions::pad_layout(seat);
+        }
+        driving_caps(b, seat, gameplay_controls.layout)
+    } else if in_world && seat == Seat::AircraftPilot && !quick_nav && !radial_wheel {
+        b.flight.caps
     } else {
-        KeyCapLayout::default()
+        larp_game::prompts::KeyCapLayout::default()
     };
     caps.show();
     if gameplay && !analog {
@@ -3705,6 +3843,7 @@ pub(super) fn update_pad_cursor(pad: bool, keyboard: bool) {
 pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: usize, lparam: isize) -> Option<isize> {
     if message == wm::WM_KILLFOCUS {
         PAD_CURSOR_HIDDEN.store(false, Relaxed);
+        super::menumouse::cancel();
     } else if message == wm::WM_SETCURSOR && PAD_CURSOR_HIDDEN.load(Relaxed) {
         // Mouse-generated WM_SETCURSOR has a mouse message in the high word.
         if lparam == wm::HTCLIENT as isize
@@ -3726,18 +3865,8 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
         return None;
     }
     // Capture Mouse1..Mouse5 clicks while `F10 -> Controls` is listening for a rebind.
-    if REBIND_CAPTURING.load(Acquire) {
-        let mvk = match message {
-            wm::WM_LBUTTONDOWN => Some(1u8),
-            wm::WM_RBUTTONDOWN => Some(2u8),
-            wm::WM_MBUTTONDOWN => Some(4u8),
-            wm::WM_XBUTTONDOWN => Some(if ((wparam >> 16) & 0xffff) == 2 { 6u8 } else { 5u8 }),
-            _ => None,
-        };
-        if let Some(vk) = mvk {
-            REBIND_MOUSE_VK.store(vk, Release);
-            return Some(0);
-        }
+    if REBIND_CAPTURING.load(Acquire) && rebind_button(message, wparam, &SWALLOWED, &REBIND_MOUSE_VK) {
+        return Some(0);
     }
     crate::mouselook::window_message(hwnd, message, lparam);
     if !MENU_OPEN.load(Relaxed)
@@ -3766,7 +3895,7 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
                 };
                 return Some(1);
             }
-            wm::WM_KILLFOCUS => forget_buttons(),
+            wm::WM_KILLFOCUS => LATCHED.lose_focus(),
             _ => {
                 super::menumouse::window_message(ui, hwnd, message, wparam, lparam);
             }
@@ -3814,7 +3943,7 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam: 
             wheel_scroll(hwnd, i32::from((wparam >> 16) as u16 as i16));
         }
         wm::WM_KILLFOCUS => {
-            forget_buttons();
+            LATCHED.lose_focus();
             crate::mouselook::clear_motion();
             crate::native_actions::clear_wheel();
         }
@@ -3866,6 +3995,18 @@ mod tests {
     }
 
     #[test]
+    fn auto_pad_layout_is_a_live_setting_not_an_action_binding() {
+        assert!(!parse(DEFAULT_BINDINGS_INI).unwrap().auto_pad_layout);
+        let b = parse("auto_pad_layout = off").unwrap();
+        assert!(!b.auto_pad_layout);
+        assert_eq!(b.axes[5], [b'W']);
+        assert!(parse_bindings("AutoPadLayout = 0", true).is_err());
+        assert!(parse_bindings("A = Space\nAutoPadLayout = maybe", true).is_err());
+        let text = "A = Space\nAutoPadLayout = 0\nAUTO_PAD_LAYOUT = Yes # restore";
+        assert!(parse_bindings(text, true).unwrap().auto_pad_layout);
+    }
+
+    #[test]
     fn only_stable_valid_external_edits_can_replace_bindings() {
         let mut watch = BindingWatch::default();
         let original = "MoveUp = W\n";
@@ -3914,7 +4055,7 @@ mod tests {
         let initial = crate::mouselook::sensitivity();
         assert!(set_aim_sensitivity(0.0014).is_err());
         assert_eq!(crate::mouselook::sensitivity(), initial);
-        save_atomic(&path, "MoveUp = Z\nAimSensitivity = 0.0012\n").unwrap();
+        save_atomic(&path, "MoveUp = Z\nAimSensitivity = 0.0012\nAutoPadLayout = 0\n").unwrap();
         let start = Instant::now();
         while forward() != vec![b'Z'] {
             assert!(start.elapsed() < Duration::from_secs(5));
@@ -3922,15 +4063,31 @@ mod tests {
         }
         assert_eq!(aim_sensitivity(), 0.0012);
         assert_eq!(crate::mouselook::sensitivity(), 0.0012);
+        // A live F10 rebind must preserve the layout choice on disk and in the poll cache.
+        assert!(!auto_pad_layout_enabled());
+        set_binding("A", Some(0x20)).unwrap();
+        assert!(!auto_pad_layout_enabled());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("AutoPadLayout = 0"));
+        // Merge the latest external edit and collapse aliases into a single assignment.
+        save_atomic(&path, "MoveUp = S\nauto_pad_layout = 0\nAutoPadLayout = off\n").unwrap();
+        set_auto_pad_layout(true).unwrap();
+        assert!(auto_pad_layout_enabled());
+        assert_eq!(forward(), vec![b'S']);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "MoveUp = S\nAutoPadLayout = 1\n");
+        set_auto_pad_layout(false).unwrap();
+        assert!(!auto_pad_layout_enabled());
         std::fs::write(&path, "MoveUp = S\n").unwrap();
         set_aim_sensitivity(0.0014).unwrap();
         assert_eq!(forward(), vec![b'S']);
+        assert!(!auto_pad_layout_enabled());
         let saved = std::fs::read_to_string(&path).unwrap();
         assert!(saved.contains("MoveUp = S"));
         // Block the atomic save and check that neither the live hook nor the
         // thread-local cache sees the failed edit.
         let temp = path.with_extension("ini.new");
         std::fs::create_dir(&temp).unwrap();
+        assert!(set_auto_pad_layout(true).is_err());
+        assert!(!auto_pad_layout_enabled());
         let result = set_aim_sensitivity(0.002);
         let step = step_aim_sensitivity(1.15);
         std::fs::remove_dir(temp).unwrap();
@@ -4085,34 +4242,8 @@ mod tests {
     }
     #[test]
     fn follow_pad_layout_is_read_as_auto_pad_layout() {
-        assert!(parse(&with_default_keys("")).unwrap().auto_pad_layout);
-        assert!(!parse(&with_default_keys("FollowPadLayout = 0\n")).unwrap().auto_pad_layout);
-    }
-    #[test]
-    fn aircraft_throttle_keys_are_their_own_and_default_to_move_up_down() {
-        let fly = |b: &Bindings, down: &[u8]| {
-            let keys: Vec<KeyState> = down.iter().map(|&k| ks(k)).collect();
-            eval_pad(b, |k| down.contains(&k), &keys, Seat::AircraftPilot, false, false, UiMode::None,
-                PadState::default(), 0, [0.0; 2], GameplayControls::default())
-        };
-        // Defaults: W / S throttle once pitch has its own keys (0.7.0).
-        let stock = parse(&with_default_keys("")).unwrap();
-        assert!(stock.aircraft_throttle.iter().all(Vec::is_empty));
-        assert_eq!(fly(&stock, &[b'W']).right_trigger, 1.0);
-        assert_eq!(fly(&stock, &[b'S']).left_trigger, 1.0);
-        let b = parse(&with_default_keys("X = R\nAircraftAccelerate = R, Num8\nAircraftDecelerate = F\n")).unwrap();
-        assert_eq!(b.aircraft_throttle, [vec![b'R', 0x68], vec![b'F']]);
-        let r = fly(&b, &[b'R']);
-        assert_eq!(r.right_trigger, 1.0);
-        assert_eq!(r.buttons & X, 0, "R only throttles while piloting");
-        assert_eq!(fly(&b, &[b'F']).left_trigger, 1.0);
-        // With their own keys, W / S no longer throttle.
-        assert_eq!(fly(&b, &[b'W']).right_trigger, 0.0);
-        assert_eq!(fly(&b, &[b'S']).left_trigger, 0.0);
-        // On foot the keys keep their buttons.
-        let foot = eval_pad(&b, |k| k == b'R', &[ks(b'R')], Seat::None, false, false, UiMode::None,
-            PadState::default(), 0, [0.0; 2], GameplayControls::default());
-        assert_ne!(foot.buttons & X, 0);
+        assert!(!parse(&with_default_keys("")).unwrap().auto_pad_layout);
+        assert!(parse(&with_default_keys("FollowPadLayout = 1\n")).unwrap().auto_pad_layout);
     }
     #[test]
     fn bracket_steps_round_trip_at_low_sensitivity() {
@@ -4605,17 +4736,201 @@ mod tests {
     #[test]
     fn a_release_the_window_missed_does_not_hold_the_button() {
         let buttons = MouseButtons::default();
+        let bindings = stock_bindings();
+        let mut taps = super::super::taps::Taps::default();
+        let mut triggers = |physical, now, real_lt| {
+            let mask = buttons.poll_pad(physical, now);
+            let pad = eval_pad(
+                &bindings, |vk| is_mouse_button(vk) && mask & (1 << vk) != 0, &[], Seat::None, false, false,
+                UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default(),
+            );
+            let host = PadState { left_trigger: real_lt, ..PadState::default() };
+            let pad = super::super::with_keys(host, &taps.poll(pad, true, now));
+            taps.read(pad);
+            (pad.left_trigger, pad.right_trigger)
+        };
+        let (left, right) = (1 << 1, 1 << 2);
         buttons.note(2, true, 0);
-        buttons.release_unheld(0);
-        // The press itself is still delivered once, as a tap.
-        assert_eq!(buttons.take(PAD_PRESS, 1), 1 << 2);
-        assert_eq!(buttons.take(PAD_PRESS, 2), 0);
-        buttons.note(2, true, 3);
-        buttons.release_unheld(1 << 2);
-        assert_eq!(buttons.take(PAD_PRESS, 4), 1 << 2);
-        assert_eq!(buttons.take(PAD_PRESS, 5), 1 << 2);
-        buttons.release_unheld(0);
-        assert_eq!(buttons.take(PAD_PRESS, 6), 0);
+        buttons.note(1, true, 0);
+        assert_eq!(triggers(left | right, 1, 0.25), (1.0, 1.0));
+        assert_eq!(buttons.take(AIM_PRESS, 1), left | right);
+
+        // No WM_RBUTTONUP. LT follows the physical pad again while Mouse1 holds RT.
+        assert_eq!(triggers(left, 2, 0.25), (0.25, 1.0));
+        assert_eq!(buttons.take(AIM_PRESS, 2), left);
+        assert_eq!(triggers(left, TAP_KEEP_US + 1, 0.0), (0.0, 1.0));
+        assert_eq!(buttons.take(AIM_PRESS, TAP_KEEP_US + 1), left);
+        assert_eq!(triggers(0, TAP_KEEP_US + 2, 0.0), (0.0, 0.0));
+        assert_eq!(buttons.take(AIM_PRESS, TAP_KEEP_US + 2), 0);
+    }
+
+    #[test]
+    fn refocus_between_polls_discards_unread_digital_lt_before_pad_merge() {
+        use super::super::{
+            GAMEPAD_KIND, Hub, PAD, S_OK, Value, current_reading, gamepad_state, host, reading_release, with_keys,
+        };
+
+        // Threadless hub. Poll the mapped mouse independently of the title's reads.
+        let hub = Hub::new(Box::new(host::Host::default()));
+        let buttons = MouseButtons::default();
+        let mut mouse = Mouse::default();
+        let b = stock_bindings();
+        let at = Instant::now();
+        let mut poll = |ms: u64, physical| {
+            let now = ms * 1000;
+            let mut state = hub.state();
+            mouse.sync_window(1, &buttons, &mut state.taps);
+            let mask = buttons.poll_pad(physical, now);
+            let keys: &[u8] = if mask & (1 << 2) != 0 { &[2] } else { &[] };
+            let time = at + Duration::from_millis(ms);
+            let s = pressure_sample(&mut mouse, &b, time, Seat::None, false, true, keys);
+            let typed = state.taps.poll(s.pad, s.retain_taps, now);
+            let physical_pad = PadState { left_trigger: 0.25, ..PadState::default() };
+            let merged = with_keys(physical_pad, &typed);
+            state.update(&hub.devices, PAD, Some(Value::Pad(merged)), now, &mut Vec::new());
+            merged.left_trigger
+        };
+        let read_lt = || {
+            let mut out = std::ptr::null();
+            assert_eq!(current_reading(&hub.object, GAMEPAD_KIND, &hub.devices[PAD], &mut out), S_OK);
+            let mut pad = PadState::default();
+            assert!(gamepad_state(out.cast(), &mut pad));
+            reading_release(out.cast());
+            pad.left_trigger
+        };
+
+        // Release outside the window and return to the same HWND before the next poll.
+        buttons.note(2, true, 0);
+        assert_eq!(poll(0, 1 << 2), 1.0); // Sampled, still unread by the title.
+        buttons.lose_focus();
+        poll(8, 0);
+        assert_eq!(read_lt(), 0.25);
+
+        // With uninterrupted focus the same unread click survives until one read.
+        buttons.note(2, true, 16_000);
+        poll(16, 1 << 2);
+        buttons.note(2, false, 17_000);
+        poll(24, 0);
+        assert_eq!(read_lt(), 1.0);
+        poll(32, 0);
+        assert_eq!(read_lt(), 0.25);
+
+        // A fresh click on return must be retained even on the reset poll.
+        buttons.lose_focus();
+        buttons.note(2, true, 34_000);
+        buttons.note(2, false, 35_000);
+        poll(40, 0);
+        poll(48, 0);
+        assert_eq!(read_lt(), 1.0);
+        poll(56, 0);
+        assert_eq!(read_lt(), 0.25);
+    }
+
+    #[test]
+    fn refocus_between_polls_discards_scripted_pressure_before_pad_merge() {
+        let buttons = MouseButtons::default();
+        let mut mouse = Mouse::default();
+        let mut taps = Taps::default();
+        let b = stock_bindings();
+        let at = Instant::now();
+        let mut poll = |ms, physical| {
+            mouse.sync_window(1, &buttons, &mut taps);
+            let mask = buttons.poll_pad(physical, ms * 1000);
+            let keys: &[u8] = if mask & (1 << 2) != 0 { &[2] } else { &[] };
+            let now = at + Duration::from_millis(ms);
+            let s = pressure_sample(&mut mouse, &b, now, Seat::None, true, true, keys);
+            let host = PadState { left_trigger: 0.25, ..PadState::default() };
+            super::super::with_keys(host, &s.pad).left_trigger
+        };
+        buttons.note(2, true, 0);
+        for ms in (0..1300).step_by(100) {
+            poll(ms, 1 << 2);
+        }
+        assert_eq!(poll(1300, 1 << 2), 1.0);
+        // No background poll, no WM_RBUTTONUP, same foreground window.
+        buttons.lose_focus();
+        assert_eq!(poll(1308, 0), 0.25);
+        assert_eq!(buttons.take(AIM_PRESS, 1_308_000), 0);
+        buttons.note(2, true, 1_309_000);
+        assert!((poll(1408, 1 << 2) - 0.08).abs() < 1e-6);
+    }
+
+    #[test]
+    fn scripted_mouse_release_decays_and_hands_back_each_trigger() {
+        use larp_core::pad::PadControl;
+        for (lt, binding) in [(2, "Mouse2"), (5, "Mouse4")] {
+            let b = parse(&format!(
+                "NativeAim = 1\nNativeActions = 1\nKeyboardDriving = 1\nLT = {binding}\nRT = Mouse1"
+            )).unwrap();
+            assert!(bound_keys_of(&b).contains(&(PadControl::LeftTrigger, vec![lt])));
+            for missed_up in [false, true] {
+                let buttons = MouseButtons::default();
+                let mut mouse = Mouse::default();
+                let mut taps = super::super::taps::Taps::default();
+                let at = Instant::now();
+                let mut poll = |ms, physical, scripted| {
+                    let mask = buttons.poll_pad(physical, ms * 1000);
+                    let keys: Vec<_> = [lt, 1].into_iter()
+                        .filter(|vk| mask & (1 << *vk) != 0)
+                        .collect();
+                    let now = at + Duration::from_millis(ms);
+                    let s = pressure_sample(&mut mouse, &b, now, Seat::None, scripted, true, &keys);
+                    let typed = taps.poll(s.pad, s.retain_taps, ms * 1000);
+                    let host = PadState { left_trigger: 0.25, ..PadState::default() };
+                    let pad = super::super::with_keys(host, &typed);
+                    taps.read(pad);
+                    (pad.left_trigger, pad.right_trigger)
+                };
+                let both = (1 << lt) | (1 << 1);
+                buttons.note(lt, true, 0);
+                buttons.note(1, true, 0);
+                for ms in (0..1300).step_by(100) {
+                    poll(ms, both, true);
+                }
+                assert_eq!(poll(1300, both, true), (1.0, 1.0));
+                if !missed_up {
+                    buttons.note(lt, false, 1_301_000);
+                }
+                let (left, right) = poll(1400, 1 << 1, true);
+                // Both were held together (a paired hold, PR 1213): the released
+                // side lets go at once and hands back the physical trigger.
+                assert_eq!(left, 0.25, "missed_up={missed_up}");
+                assert_eq!(right, 1.0);
+                for ms in (1500..3000).step_by(100) {
+                    poll(ms, 1 << 1, true);
+                }
+                assert_eq!(poll(3000, 1 << 1, true), (0.25, 1.0));
+                // The drill ends while RT is held. Only a new press may fire.
+                assert_eq!(poll(3008, 1 << 1, false), (0.25, 0.0));
+                assert_eq!(poll(3016, 0, false), (0.25, 0.0));
+                buttons.note(1, true, 3_017_000);
+                assert_eq!(poll(3024, 1 << 1, false), (0.25, 1.0));
+            }
+        }
+    }
+
+    #[test]
+    fn missed_mouse_up_keeps_only_unread_taps() {
+        for aim_first in [false, true] {
+            let buttons = MouseButtons::default();
+            buttons.note(2, true, 0);
+            if aim_first {
+                assert_eq!(buttons.take(AIM_PRESS, 1), 1 << 2);
+            }
+            // Press inside and release outside the window between two pad polls.
+            assert_eq!(buttons.poll_pad(0, 2), 1 << 2);
+            assert_eq!(buttons.poll_pad(0, 3), 0);
+            assert_eq!(buttons.take(AIM_PRESS, 3), if aim_first { 0 } else { 1 << 2 });
+            assert_eq!(buttons.take(AIM_PRESS, 4), 0);
+        }
+        let buttons = MouseButtons::default();
+        buttons.note(2, true, 0);
+        assert_eq!(buttons.poll_pad(0, TAP_KEEP_US + 1), 0);
+        assert_eq!(buttons.take(AIM_PRESS, TAP_KEEP_US + 1), 0);
+        buttons.note(5, true, TAP_KEEP_US + 2);
+        buttons.clear();
+        assert_eq!(buttons.poll_pad(0, TAP_KEEP_US + 3), 0);
+        assert_eq!(buttons.take(AIM_PRESS, TAP_KEEP_US + 3), 0);
     }
 
     #[test]
@@ -4658,6 +4973,39 @@ mod tests {
             }
             assert_eq!(control_seat(driver, false, false, StickContext::Idle), Seat::None);
             assert_eq!(control_seat(driver, true, true, StickContext::Idle), Seat::None);
+        }
+    }
+
+    #[test]
+    fn sprint_prompt_prefers_the_key_that_confirms_in_menus() {
+        let a_keys = |b: &Bindings| {
+            bound_keys_of(b)
+                .into_iter()
+                .find(|(control, _)| *control == larp_core::pad::PadControl::A)
+                .unwrap()
+                .1
+        };
+        for (mode, fallback) in [("tap", true), ("holda", true), ("click", false), ("hold", false)] {
+            let bindings = |a| {
+                parse(&format!("MoveUp = W\nSprint = LShift\nSprintMode = {mode}\nA = {a}\n")).unwrap()
+            };
+            let b = bindings("Enter");
+            let keys = a_keys(&b);
+            assert_eq!(keys, if fallback { vec![13, 0xA0] } else { vec![13] });
+            assert_eq!(a_keys(&bindings("none")), if fallback { vec![0xA0] } else { vec![] });
+            assert_eq!(a_keys(&bindings("K, LShift, Enter")), vec![b'K', 0xA0, 13]);
+
+            let menu = |pressed: &[KeyState]| {
+                let held = |vk| key_held(pressed, vk);
+                let (buttons, _) = Sprint::default().sample(&b, held, false, Instant::now());
+                eval_pad(
+                    &b, held, pressed, Seat::None, false, false, UiMode::Menu,
+                    PadState::default(), buttons, [0.0; 2], GameplayControls::default(),
+                ).buttons
+            };
+            assert_eq!(menu(&[ks(keys[0])]), A);
+            assert_eq!(menu(&[]), 0);
+            assert_eq!(menu(&[ks(b'W'), ks(0xA0)]), 0);
         }
     }
 
@@ -4726,6 +5074,37 @@ mod tests {
             sprint.sample(&b, held, true, start);
             assert_eq!(sprint.sample(&b, held, true, start + SPRINT_TAP_ON), expected);
             assert_eq!(sprint.sample(&b, held, false, start + SPRINT_TAP_ON), (0, false));
+        }
+    }
+
+    #[test]
+    fn custom_on_foot_buttons_and_labels_can_bypass_the_detected_layout() {
+        let detected = PadLayout::with_routes(&[(6, 10), (10, 5), (5, 7), (7, 6)]);
+        let keys = "LS = Shift\nA = Space, Enter\nB = Ctrl, Backspace\nX = R, X\n";
+        for (setting, auto) in [("", false), ("AutoPadLayout = 1", true), ("AutoPadLayout = 0", false)] {
+            let b = parse(&format!("{keys}{setting}")).unwrap();
+            let (layout, caps) = on_foot_layout(&b, detected);
+            let controls = GameplayControls { layout, ..Default::default() };
+            let press = |vk, ui, radial| {
+                let keys = [ks(vk)];
+                eval_pad(
+                    &b, |vk| key_held(&keys, vk), &keys, Seat::None, false, radial,
+                    ui, PadState::default(), 0, [0.0; 2], controls,
+                ).buttons
+            };
+            for (vk, literal, routed) in [
+                (0x20, A, LEFT_STICK), (0xa0, LEFT_STICK, B), (0xa2, B, X), (b'R', X, A),
+            ] {
+                assert_eq!(press(vk, UiMode::None, false), if auto { routed } else { literal }, "{setting}");
+                assert_eq!(press(vk, UiMode::Menu, false), literal);
+                assert_eq!(press(vk, UiMode::None, true), literal);
+            }
+            if auto {
+                assert_eq!(caps.foot_label(10), Some(6));
+                assert_eq!(caps.foot_label(6), Some(7));
+            } else {
+                assert_eq!(caps, larp_game::prompts::KeyCapLayout::default());
+            }
         }
     }
 
@@ -4822,25 +5201,65 @@ mod tests {
     fn driving_partner_prompts_send_distinct_dpad_right_chords() {
         use larp_core::pad::PadControl as C;
         let b = parse(DEFAULT_BINDINGS_INI).unwrap();
-        let caps = driving_caps(&b, Seat::Driver, PadLayout::default());
         let normal = bound_keys_of(&b);
         let driving = driving_keys_of(&b);
-        let prompt = |source, control| {
-            let keys = if caps.driving_label(source) == Some(source) { &driving } else { &normal };
-            keys.iter().find(|(c, _)| *c == control).unwrap().1[0]
-        };
-        let right = prompt(1, C::Right);
-        let press = |vk| {
+        for (seat, a_key, x_key) in [(Seat::Driver, 0x20, b'X'), (Seat::Passenger, 0x10, 0x20)] {
+            let caps = if seat == Seat::Driver {
+                driving_caps(&b, seat, PadLayout::default())
+            } else {
+                larp_game::prompts::KeyCapLayout::default()
+            };
+            let prompt = |source, control| {
+                let keys = if caps.driving_label(source) == Some(source) { &driving } else { &normal };
+                keys.iter().find(|(c, _)| *c == control).unwrap().1[0]
+            };
+            let right = prompt(1, C::Right);
+            assert_eq!(right, b'E');
+            for (source, control, expected, button) in [
+                (6, C::A, a_key, A), (7, C::X, x_key, X), (5, C::B, b'R', B),
+            ] {
+                let shown = prompt(source, control);
+                assert_eq!(shown, expected, "{seat:?}");
+                let keys = [ks(right), ks(key_sides(shown)[0])];
+                let press = |keys: &[KeyState]| {
+                    eval_pad(
+                        &b, |vk| key_held(keys, vk), keys, seat, false, false,
+                        UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default(),
+                    ).buttons
+                };
+                assert_eq!(press(&keys), RIGHT | button, "{seat:?}");
+                assert_eq!(press(&keys[..1]), RIGHT);
+            }
+        }
+    }
+
+    #[test]
+    fn driving_radial_wheel_uses_literal_buttons_without_lean_or_fire() {
+        use larp_core::pad::PadControl as C;
+        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
+        let normal = bound_keys_of(&b);
+        let sample = |seat, wheel, ui, held: &[u8]| {
+            let keys: Vec<_> = held.iter().copied().map(ks).collect();
             eval_pad(
-                &b, |key| key == right || key == vk, &[], Seat::Driver, false, false,
-                UiMode::None, PadState::default(), 0, [0.0; 2], GameplayControls::default(),
-            ).buttons
+                &b, |vk| key_held(&keys, vk), &keys, seat, false, wheel, ui,
+                PadState::default(), 0, [0.0; 2], GameplayControls::default(),
+            )
         };
-        assert_eq!(right, b'E');
-        assert_eq!(prompt(6, C::A), 0x20);
-        assert_eq!(press(prompt(6, C::A)), RIGHT | A);
-        assert_eq!(press(prompt(7, C::X)), RIGHT | X);
-        assert_eq!(prompt(7, C::X), b'X');
+        for seat in [Seat::Driver, Seat::BoatDriver] {
+            for (control, button) in [(C::X, X), (C::B, B), (C::A, A), (C::LeftStick, LEFT_STICK)] {
+                let shown = normal.iter().find(|(c, _)| *c == control).unwrap().1[0];
+                let vk = key_sides(shown)[0];
+                let wheel = sample(seat, true, UiMode::None, &[vk, b'W']);
+                assert_eq!((wheel.buttons, wheel.left_y, wheel.right_trigger), (button, 0.0, 1.0));
+                assert_eq!(sample(seat, false, UiMode::Menu, &[vk]).buttons, button);
+            }
+            let released = sample(seat, true, UiMode::None, &[b'N', 1]);
+            assert_eq!((released.buttons, released.right_trigger), (0, 0.0));
+            let driving = sample(seat, false, UiMode::None, &[b'N', 1, 0xA0, 0x20]);
+            let space = if seat == Seat::Driver { A } else { X };
+            assert_eq!(driving.buttons, LEFT_STICK | RIGHT_SHOULDER | space);
+            assert_eq!(driving.left_y, 1.0);
+        }
     }
 
     #[test]
@@ -4931,7 +5350,7 @@ mod tests {
             assert_eq!(drive(&b, seat, ui, 0xA0).buttons, A);
             assert_eq!(drive(&b, seat, ui, 0x20).buttons, X);
         }
-        assert_eq!(driving_caps(&b, Seat::BoatDriver, layout).driving_label(6), None);
+        assert_eq!(driving_caps(&b, Seat::BoatDriver, layout).driving_label(6), Some(6));
         assert_eq!(drive(&b, Seat::BoatDriver, UiMode::None, 0x20).buttons, X);
 
         let b = parse("Handbrake = J\nHorn = H\nSprint = P\nA = Shift, J, H, Ctrl, WheelDown, K, L").unwrap();
@@ -4945,9 +5364,41 @@ mod tests {
         }
         let ambiguous = PadLayout::with_routes(&[(6, 7), (10, 6), (12, 6)]);
         assert_eq!(driving_caps(&b, Seat::Driver, ambiguous).driving_label(6), None);
-        for text in ["Handbrake = none\nA = Shift, Enter", "A = none", "A = Ctrl, Space, WheelUp"] {
+        for text in ["Handbrake = none\nA = Enter", "A = none", "A = Ctrl, Space, WheelUp"] {
             let b = parse(text).unwrap();
             assert_eq!(driving_caps(&b, Seat::Driver, layout).driving_label(6), None);
+        }
+    }
+
+    #[test]
+    fn literal_driving_prompts_skip_lean_and_horn_even_without_a_handbrake() {
+        use larp_core::pad::{PadControl as C, VK_RETURN};
+        for (seat, text) in [
+            (Seat::BoatDriver, DEFAULT_BINDINGS_INI),
+            (Seat::Driver, "Handbrake = none\nA = Shift, Enter\nX = Space, X"),
+        ] {
+            let b = parse(text).unwrap();
+            let caps = driving_caps(&b, seat, PadLayout::default());
+            assert_eq!(caps.driving_label(6), Some(6));
+            assert_eq!(caps.driving_label(7), None); // Space remains usable
+            let keys = driving_keys_of(&b);
+            let shown = keys.iter().find(|(c, _)| *c == larp_game::prompts::LITERAL_A_SLOT).unwrap().1[0];
+            assert_eq!(shown, VK_RETURN);
+            for (vk, buttons, lean) in [(0xA0, 0, 1.0), (shown, A, 0.0), (0x20, X, 0.0)] {
+                let pad = flight_pad(&b, &[vk], seat, UiMode::None);
+                assert_eq!((pad.buttons, pad.left_y), (buttons, lean));
+            }
+            assert_eq!(flight_pad(&b, &[], seat, UiMode::None), PadState::default());
+        }
+        let b = parse("Horn = H\nB = H, R\nX = Ctrl, K").unwrap();
+        let keys = driving_keys_of(&b);
+        assert!(keys.contains(&(C::B, vec![b'R'])));
+        assert!(keys.contains(&(C::X, vec![b'K'])));
+        for seat in [Seat::Driver, Seat::BoatDriver] {
+            let caps = driving_caps(&b, seat, PadLayout::default());
+            assert_eq!(caps.driving_label(5), Some(5));
+            assert_eq!(caps.driving_label(7), Some(7));
+            assert_eq!(flight_pad(&b, b"HRK", seat, UiMode::None).buttons, LEFT_STICK | B | X);
         }
     }
 
@@ -5305,6 +5756,27 @@ mod tests {
     }
 
     #[test]
+    fn a_rebind_click_stays_suppressed_when_f10_closes_before_release() {
+        let swallowed = AtomicU32::new(0);
+        let captured = AtomicU8::new(0);
+        for (down, up, param, vk) in [
+            (wm::WM_LBUTTONDOWN, wm::WM_LBUTTONUP, 0, 1),
+            (wm::WM_RBUTTONDOWN, wm::WM_RBUTTONUP, 0, 2),
+            (wm::WM_MBUTTONDOWN, wm::WM_MBUTTONUP, 0, 4),
+            (wm::WM_XBUTTONDOWN, wm::WM_XBUTTONUP, 1 << 16, 5),
+            (wm::WM_XBUTTONDOWN, wm::WM_XBUTTONUP, 2 << 16, 6),
+        ] {
+            assert!(rebind_button(down, param, &swallowed, &captured));
+            assert_eq!(captured.swap(0, Acquire), vk);
+            assert_eq!(swallowed.load(Relaxed), 1 << vk);
+            // Up must reach normal release handling, not be re-captured.
+            assert!(!rebind_button(up, param, &swallowed, &captured));
+            assert_eq!(captured.load(Acquire), 0);
+            swallowed.fetch_and(0, Relaxed);
+        }
+    }
+
+    #[test]
     fn a_click_that_brings_the_window_to_the_front_presses_nothing() {
         // `WM_MOUSEACTIVATE`'s lParam: the hit test, then the mouse message.
         let activate = |hit: u32, mouse: u32| ((mouse as isize) << 16) | hit as isize;
@@ -5380,122 +5852,117 @@ mod tests {
     }
 
     #[test]
-    fn aircraft_defaults_keep_wasd_stick_and_explicit_pitch_separates_throttle() {
-        // Default and legacy files keep WASD on the left stick and Mouse1/Mouse2 on triggers.
-        for b in [parse(DEFAULT_BINDINGS_INI).unwrap(), stock_bindings()] {
-            let fly = |vks| flight_pad(&b, vks, Seat::AircraftPilot, UiMode::None);
-            let fwd = fly(b"W");
-            assert_eq!((fwd.right_trigger, fwd.left_y), (0.0, 1.0));
-            let back = fly(b"S");
-            assert_eq!((back.left_trigger, back.left_y), (0.0, -1.0));
+    fn aircraft_defaults_bind_every_pilot_action() {
+        for b in [parse(DEFAULT_BINDINGS_INI).unwrap(), stock_bindings(), parse("").unwrap()] {
+            let fly = |vks: &[u8]| flight_pad(&b, vks, Seat::AircraftPilot, UiMode::None);
+            // Pitch W/S and roll A/D on the left stick.
+            assert_eq!(fly(b"W").left_y, 1.0);
+            assert_eq!(fly(b"S").left_y, -1.0);
+            assert_eq!(fly(b"A").left_x, -1.0);
             assert_eq!(fly(b"D").left_x, 1.0);
-            assert_eq!(fly(&[1]).right_trigger, 1.0);
+            // Throttle on Shift/Ctrl, and neither presses A or crouch/gear while flying.
+            let up = fly(&[0xA0]);
+            assert_eq!((up.right_trigger, up.left_trigger, up.buttons), (1.0, 0.0, 0));
+            let down = fly(&[0xA2]);
+            assert_eq!((down.left_trigger, down.right_trigger, down.buttons), (1.0, 0.0, 0));
+            // Fire on Space and Mouse1: RB, no jump and no throttle.
+            let space = fly(&[0x20]);
+            assert_eq!((space.buttons, space.right_trigger), (RIGHT_SHOULDER, 0.0));
+            let mouse = fly(&[1]);
+            assert_eq!((mouse.buttons, mouse.right_trigger), (RIGHT_SHOULDER, 0.0));
+            // Mouse2 stays LT, G the landing gear, Enter still confirms, Q/E yaw.
             assert_eq!(fly(&[2]).left_trigger, 1.0);
             assert_eq!(fly(b"G").buttons, LEFT_STICK);
             assert_eq!(fly(&[13]).buttons, A);
+            assert_eq!(fly(b"Q").buttons, X);
+            assert_eq!(fly(b"E").buttons, B);
+            // Climbing turn: everything at once.
+            let all = fly(&[b'W', b'D', 0xA0, 0x20, b'Q']);
+            assert_eq!((all.right_trigger, all.buttons), (1.0, RIGHT_SHOULDER | X));
+            assert!(all.left_x > 0.0 && all.left_y > 0.0);
         }
-        // Explicitly binding both pitch directions separates W/S throttle from Shift/Ctrl pitch.
-        let explicit = format!("{DEFAULT_BINDINGS_INI}\nAircraftPitchForward = Shift\nAircraftPitchBack = Ctrl");
-        let b = parse(&explicit).unwrap();
-        let fly = |vks| flight_pad(&b, vks, Seat::AircraftPilot, UiMode::None);
-        let takeoff = fly(&[b'W', 0xA2]);
-        assert_eq!((takeoff.right_trigger, takeoff.left_y, takeoff.buttons), (1.0, -1.0, 0));
-        let descent = fly(&[b'S', 0xA1]);
-        assert_eq!((descent.left_trigger, descent.left_y, descent.buttons), (1.0, 1.0, 0));
-        assert_eq!(fly(b"W").left_y, 0.0);
-        let overlay = fly(&[40, b'W', 0xA0, b'G', b'Q', 0x20]);
-        assert_eq!((overlay.right_trigger, overlay.left_y), (1.0, 1.0));
-        assert_eq!(overlay.buttons, DOWN | LEFT_STICK | RIGHT_SHOULDER | X);
-        let native = b.flight.native(b.native_actions);
-        assert_eq!((native.quick_throw, native.dive), (0, 0));
-        assert_eq!((b.native_actions.quick_throw, b.native_actions.dive), (b'G', 0x11));
     }
 
     #[test]
-    fn aircraft_follows_rebound_keys_and_only_consumes_active_sides() {
+    fn aircraft_rows_are_rebindable_and_fall_back_when_cleared() {
         let b = parse(
-            "MoveUp = I, Z\nMoveDown = K\nLookUp = I\nLookDown = K\nA = Shift, Enter\nLS = Ctrl, Num5\n\
-             AircraftPitchForward = LShift, Num8\nAircraftPitchBack = Num2\nLandingGear = P\nQuickThrow = P",
+            "AircraftPitchForward = Num8\nAircraftPitchBack = Num5\nAircraftRollLeft = Num4\n\
+             AircraftRollRight = Num6\nAircraftThrottleUp = W\nAircraftThrottleDown = S\n\
+             AircraftYawLeft = A\nAircraftYawRight = D\nAircraftFire = Mouse1",
         ).unwrap();
-        let fly = |vks| flight_pad(&b, vks, Seat::AircraftPilot, UiMode::None);
-        let up = fly(&[b'I', 0x62]);
-        assert_eq!((up.right_trigger, up.left_y, up.right_y), (1.0, -1.0, 0.0));
-        let down = fly(&[b'K', 0x68]);
-        assert_eq!((down.left_trigger, down.left_y, down.right_y), (1.0, 1.0, 0.0));
-        assert_eq!(fly(b"Z").right_trigger, 1.0);
-        assert_eq!(fly(b"W").right_trigger, 0.0);
-        assert_eq!(fly(&[0xA0]).buttons, 0);
-        assert_eq!(fly(&[0xA1]).buttons, A);
-        assert_eq!(fly(&[0xA0, 0xA1]).buttons, A);
-        assert_eq!(fly(&[0x65]).buttons, LEFT_STICK);
-        assert_eq!(fly(b"P").buttons, LEFT_STICK);
-        assert_eq!(fly(b"G").buttons, 0);
-        assert_eq!(b.flight.native(b.native_actions).quick_throw, 0);
-        let changed = parse("aircraft_gear = P\nMoveUp = Z\nQuickThrow = G").unwrap();
-        assert_eq!(changed.flight.native(changed.native_actions).quick_throw, b'G');
-        let unbound = parse("AircraftGear = none\nLS = Ctrl\nMoveUp = W").unwrap();
-        assert_eq!(unbound.flight.gear, 0);
-        assert_eq!(flight_pad(&unbound, &[0xA2], Seat::AircraftPilot, UiMode::None).buttons, LEFT_STICK);
+        let fly = |vks: &[u8]| flight_pad(&b, vks, Seat::AircraftPilot, UiMode::None);
+        assert_eq!((fly(b"W").right_trigger, fly(b"W").left_y), (1.0, 0.0));
+        assert_eq!(fly(b"S").left_trigger, 1.0);
+        assert_eq!(fly(&[0x68]).left_y, 1.0);
+        assert_eq!(fly(&[0x65]).left_y, -1.0);
+        assert_eq!(fly(&[0x64]).left_x, -1.0);
+        assert_eq!(fly(&[0x66]).left_x, 1.0);
+        assert_eq!((fly(b"A").buttons, fly(b"A").left_x), (X, 0.0));
+        assert_eq!(fly(&[1]).buttons, RIGHT_SHOULDER);
+        // Space is no longer fire: it is unbound in this file, so it presses nothing.
+        assert_eq!(fly(&[0x20]).buttons, 0);
+
+        // A cleared row (or half a pair) uses the on-foot binding it stands in for.
+        let cleared = parse(
+            "MoveUp = W\nMoveDown = S\nMoveLeft = A\nMoveRight = D\nRT = Mouse1\nA = Shift, Enter\n\
+             X = Space, X\nRB = Q, Mouse5\n\
+             AircraftPitchForward = none\nAircraftPitchBack = none\nAircraftRollLeft = none\n\
+             AircraftThrottleUp = none\nAircraftFire = none",
+        ).unwrap();
+        let fly = |vks: &[u8]| flight_pad(&cleared, vks, Seat::AircraftPilot, UiMode::None);
+        assert_eq!(fly(b"W").left_y, 1.0);
+        assert_eq!(fly(b"D").left_x, 1.0);
+        assert_eq!(fly(&[1]).right_trigger, 1.0);
+        assert_eq!(fly(&[0xA0]).buttons, A);
+        // Without a fire row, Space fires because Q yaws (the old fallback).
+        assert_eq!(fly(&[0x20]).buttons, RIGHT_SHOULDER);
     }
 
     #[test]
-    fn aircraft_invalid_pitch_pairs_keep_stick_and_do_not_steal_keys() {
-        for config in [
-            "AircraftPitchForward = Num8",
-            "AircraftPitchBack = none",
-            "AircraftPitchForward = W\nAircraftPitchBack = S",
-            "AircraftPitchForward = Q\nAircraftPitchBack = E",
-            "AircraftPitchForward = I\nAircraftPitchBack = K",
-            "AircraftPitchForward = Shift\nAircraftPitchBack = LShift",
-            "AircraftPitchForward = Num8\nAircraftPitchBack = Num8",
-            "AircraftPitchForward = Num8\nAircraftPitchBack = G",
-            "AircraftPitchForward = Mouse1\nAircraftPitchBack = Mouse2",
-            "Y = Shift", "Y = G\nLS = Ctrl",
-        ] {
-            let b = parse(&format!(
-                "MoveUp = W\nMoveDown = S\nLookUp = I\nLookDown = K\nRT = Mouse1\nLT = Mouse2\n{config}"
-            )).unwrap();
-            let pad = flight_pad(&b, b"W", Seat::AircraftPilot, UiMode::None);
-            assert_eq!((pad.right_trigger, pad.left_y), (0.0, 1.0), "{config}");
-        }
-        let b = parse("Y = G\nLS = Ctrl").unwrap();
-        assert_eq!(flight_pad(&b, b"G", Seat::AircraftPilot, UiMode::None).buttons, Y);
-        assert_eq!(flight_pad(&b, &[0xA2], Seat::AircraftPilot, UiMode::None).buttons, LEFT_STICK);
+    fn aircraft_files_from_before_these_rows_keep_working() {
+        // Your file from 0.8.0: pitch cleared, no roll/throttle/fire rows.
+        let wasd = parse("MoveUp = W\nMoveDown = S\nMoveLeft = A\nMoveRight = D\nRT = Mouse1\n\
+                          AircraftPitchForward = none\nAircraftPitchBack = none").unwrap();
+        let fly = |vks: &[u8]| flight_pad(&wasd, vks, Seat::AircraftPilot, UiMode::None);
+        assert_eq!((fly(b"W").left_y, fly(b"A").left_x), (1.0, -1.0));
+        assert_eq!(fly(&[0xA0]).right_trigger, 1.0);
+        assert_eq!(fly(&[1]).buttons, RIGHT_SHOULDER);
+        // Older files that bound pitch to Shift/Ctrl flew with W/S as throttle: still do.
+        let legacy = parse("MoveUp = W\nMoveDown = S\nAircraftPitchForward = Shift\nAircraftPitchBack = Ctrl").unwrap();
+        let fly = |vks: &[u8]| flight_pad(&legacy, vks, Seat::AircraftPilot, UiMode::None);
+        assert_eq!((fly(b"W").right_trigger, fly(b"W").left_y), (1.0, 0.0));
+        assert_eq!(fly(b"S").left_trigger, 1.0);
+        assert_eq!(fly(&[0xA0]).left_y, 1.0);
+        assert_eq!(fly(&[0xA2]).left_y, -1.0);
     }
 
     #[test]
-    fn aircraft_first_live_edit_keeps_unconfigured_counterpart_clear() {
-        let legacy = "MoveUp = W\r\nMoveDown = S\r\n# AircraftPitchBack = P\r\nLandingGear = P\r\n";
-        let edited = upsert_ini_key(legacy, "AircraftPitchForward", &[], "Num8");
-        let parsed = parse_bindings(&edited, true).unwrap();
-        assert!(parsed.flight.pitch[0].is_empty() && parsed.flight.pitch[1].is_empty());
-        let paired = upsert_ini_key(&edited, "AircraftPitchBack", &[], "Num2");
-        assert_eq!(parse_bindings(&paired, true).unwrap().flight.pitch, [vec![0x68], vec![0x62]]);
-        let cleared = upsert_ini_key(&paired, "AircraftPitchBack", &[], "none");
-        let saved = upsert_ini_key(&cleared, "AircraftPitchForward", &[], "LShift");
-        assert!(parse_bindings(&saved, true).unwrap().axes[11].is_empty());
-        let gear = CONTROLS.iter().find(|m| m.key == "AircraftGear").unwrap();
-        let saved = upsert_ini_key(&saved, gear.key, gear.aliases, "G");
-        assert!(!saved.contains("LandingGear = P"));
-        assert_eq!(parse_bindings(&saved, true).unwrap().flight.gear, b'G');
-    }
-
-    #[test]
-    fn aircraft_requires_reachable_pitch_and_gear_keys() {
-        for key in ["F5", "F6", "F7", "F8", "F9", "F10", "LBracket", "RBracket"] {
-            for (fwd, back) in [(key, "Num2"), ("Num8", key)] {
-                let b = parse(&format!(
-                    "MoveUp = W\nAircraftPitchForward = {fwd}\nAircraftPitchBack = {back}",
-                )).unwrap();
-                let pad = flight_pad(&b, b"W", Seat::AircraftPilot, UiMode::None);
-                assert_eq!((pad.right_trigger, pad.left_y), (0.0, 1.0), "{fwd}, {back}");
-            }
-            let b = parse(&format!("LS = Ctrl\nAircraftGear = {key}")).unwrap();
+    fn aircraft_rows_skip_reserved_and_clashing_keys() {
+        for key in ["F5", "F6", "F7", "F8", "F9", "F10", "LBracket", "RBracket", "Q", "E", "Alt", "CapsLock"] {
+            let b = parse(&format!("AircraftThrottleUp = {key}\nAircraftGear = {key}")).unwrap();
+            assert!(b.flight.throttle[0].is_empty(), "{key}");
             assert_eq!(b.flight.gear, 0, "{key}");
-            assert!(b.flight.pitch[0].is_empty(), "{key}");
         }
-        let b = parse("AircraftPitchForward = F9, Num8\nAircraftPitchBack = Num2").unwrap();
-        assert_eq!(b.flight.pitch, [vec![0x68], vec![0x62]]);
+        // A key in both directions disables only that pair.
+        let b = parse("AircraftRollLeft = A\nAircraftRollRight = A").unwrap();
+        assert!(b.flight.roll[0].is_empty());
+        assert!(!b.flight.pitch[0].is_empty());
+        // Gear never takes a key another pilot row uses.
+        let b = parse("AircraftGear = Space").unwrap();
+        assert_eq!(b.flight.gear, 0);
+        assert_eq!(parse("AircraftGear = P").unwrap().flight.gear, b'P');
+    }
+
+    #[test]
+    fn aircraft_live_edits_keep_the_pitch_pair_together() {
+        let legacy = "MoveUp = W\r\nMoveDown = S\r\n";
+        let edited = upsert_ini_key(legacy, "AircraftPitchForward", &[], "Num8");
+        assert!(edited.contains("AircraftPitchBack = S"), "{edited}");
+        assert_eq!(parse_bindings(&edited, true).unwrap().flight.pitch, [vec![0x68], vec![b'S']]);
+        let roll = upsert_ini_key(&edited, "AircraftRollLeft", &[], "Num4");
+        assert!(roll.contains("AircraftRollLeft = Num4") && !roll.contains("AircraftRollRight"));
+        assert_eq!(parse_bindings(&roll, true).unwrap().flight.roll, [vec![0x64], vec![b'D']]);
+        assert_eq!(parse_bindings(&roll, true).unwrap().axes[FLIGHT_AXES + 6], vec![0x20, 1]);
     }
 
     #[test]
@@ -5526,6 +5993,32 @@ mod tests {
         for seat in [Seat::Driver, Seat::BoatDriver] {
             let car = flight_pad(&b, &[b'W', 0xA2, b'G'], seat, UiMode::None);
             assert_eq!((car.right_trigger, car.left_y, car.buttons), (1.0, -1.0, 0));
+        }
+    }
+
+    #[test]
+    fn pilot_yaw_and_fire_prompts_match_the_keys_during_throttle() {
+        use larp_core::pad::PadControl as C;
+        let b = parse(DEFAULT_BINDINGS_INI).unwrap();
+        let normal = bound_keys_of(&b);
+        let key = |control| normal.iter().find(|(c, _)| *c == control).unwrap().1[0];
+        assert_eq!(b.flight.caps.foot_label(7), Some(11));
+        assert_eq!(b.flight.caps.foot_label(11), Some(7));
+        let (yaw, fire) = (key(C::RightShoulder), key(C::X));
+        assert_eq!((yaw, fire), (b'Q', 0x20));
+        let fly = |vks: &[u8]| flight_pad(&b, vks, Seat::AircraftPilot, UiMode::None);
+        for (vk, button) in [(yaw, X), (fire, RIGHT_SHOULDER)] {
+            for _ in 0..2 {
+                // Pitch forward (W) and throttle up (Shift) while yawing or firing.
+                let pad = fly(&[b'W', 0xA0, vk]);
+                assert_eq!((pad.buttons, pad.left_y, pad.right_trigger), (button, 1.0, 1.0));
+            }
+            assert_eq!(fly(b"W").buttons, 0);
+            assert_eq!(fly(&[]), PadState::default());
+        }
+        for text in ["X = J, Space\nRB = Q", "X = Space\nRB = P", "X = Space\nRB = Q\nY = Space"] {
+            let custom = parse(text).unwrap();
+            assert_eq!(custom.flight.caps, larp_game::prompts::KeyCapLayout::default());
         }
     }
 
@@ -5608,19 +6101,6 @@ mod tests {
         assert_eq!(keys_of(C::LeftStickUp), vec![b'W']);
         assert_eq!(keys_of(C::Right), vec![b'E', 39]);
         assert!(keys_of(C::RightStickUp).is_empty());
-
-        // Menus share the A cap, so a dedicated Sprint key never takes it over.
-        let tap_sprint = parse("Sprint = Shift\nSprintMode = tap\nA = Enter\n").expect("tap sprint parses");
-        let tap_bound = bound_keys_of(&tap_sprint);
-        assert_eq!(
-            tap_bound.iter().find(|(k, _)| *k == C::A).map(|(_, v)| v.clone()).unwrap_or_default(),
-            vec![13]
-        );
-        let click_sprint = parse("Sprint = Shift\nSprintMode = click\nA = Enter\n").expect("click sprint parses");
-        assert_eq!(
-            click_sprint_keys(&click_sprint),
-            vec![13]
-        );
 
         // Legacy v2026.12.05 bindings.ini (Enabled, MouseSensitivity, unknown keys, [section]) parses cleanly.
         let legacy = parse(
@@ -5907,7 +6387,8 @@ mod tests {
         assert_eq!(walk_x.buttons & X, X);
 
         // When NativeActions = 0, aiming + X keeps Xbox X untouched.
-        assert!(parse("").unwrap().auto_pad_layout);
+        assert!(!parse("").unwrap().auto_pad_layout);
+        assert!(parse("AutoPadLayout = 1").unwrap().auto_pad_layout);
         assert!(!parse("AutoPadLayout = 0").unwrap().auto_pad_layout);
         assert!(parse("AutoPadLayout = maybe").is_err());
         let off = parse("NativeActions = 0\nWheelWeaponSwitch = 0\nLT = Mouse2\nX = Space, X\n")
@@ -6017,12 +6498,4 @@ mod tests {
         assert!(!s.decide(false, false, true, idle, false));
     }
 
-
-    fn click_sprint_keys(b: &Bindings) -> Vec<u8> {
-        bound_keys_of(b)
-            .into_iter()
-            .find(|(k, _)| *k == larp_core::pad::PadControl::A)
-            .map(|(_, v)| v)
-            .unwrap_or_default()
-    }
 }
