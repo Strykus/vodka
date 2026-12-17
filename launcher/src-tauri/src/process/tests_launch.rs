@@ -567,6 +567,9 @@ fn every_key_prepare_command_sets_is_managed() {
     launch.mip_bias = Some(-0.5);
     launch.kept_mips_mb = Some(1024);
     launch.dstorage_cache_gb = Some(4);
+    launch.frame_warp_with_fg = false;
+    launch.frame_warp_ahead = Some(0.0);
+    launch.frame_warp_input_delay_ms = Some(1.5);
     launch.gpu_crash_diagnostics = true;
     let child = prepare_command(&config, &root, Kind::Play).unwrap();
     let set: Vec<String> = child
@@ -581,6 +584,9 @@ fn every_key_prepare_command_sets_is_managed() {
         "LARP_MIP_BIAS",
         "LARP_KEPT_MIPS_MB",
         "LARP_DSTORAGE_CACHE_GB",
+        "LARP_FRAME_WARP_WITH_FG",
+        "LARP_FRAME_WARP_AHEAD",
+        "LARP_FRAME_WARP_INPUT_DELAY_MS",
         "LARP_D3D12_DRED",
         "LARP_DUALSENSE",
         "LARP_DS_SDL",
@@ -588,6 +594,33 @@ fn every_key_prepare_command_sets_is_managed() {
         assert!(
             set.iter().any(|k| k == key),
             "{key} not set by the test launch"
+        );
+    }
+    // An explicit zero is a choice (prediction off) and is exported, unlike an unset option.
+    let value = |name: &str| {
+        child
+            .get_envs()
+            .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case(name))
+            .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
+    };
+    assert_eq!(value("LARP_FRAME_WARP_WITH_FG").as_deref(), Some("0"));
+    assert_eq!(value("LARP_FRAME_WARP_AHEAD").as_deref(), Some("0"));
+    assert_eq!(value("LARP_FRAME_WARP_INPUT_DELAY_MS").as_deref(), Some("1.5"));
+    let unset = Config {
+        paths: config.paths.clone(),
+        ..Default::default()
+    };
+    let child = prepare_command(&unset, &root, Kind::Play).unwrap();
+    for key in [
+        "LARP_FRAME_WARP_WITH_FG",
+        "LARP_FRAME_WARP_AHEAD",
+        "LARP_FRAME_WARP_INPUT_DELAY_MS",
+    ] {
+        assert!(
+            child
+                .get_envs()
+                .all(|(name, value)| !name.to_string_lossy().eq_ignore_ascii_case(key) || value.is_none()),
+            "{key} exported while unset"
         );
     }
     for key in &set {

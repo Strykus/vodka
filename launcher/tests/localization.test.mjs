@@ -9,6 +9,7 @@ import {
   upscalingTabFields, titleSwitchOff,
   launchFields, dualsenseFields, advancedEngineFields, graphicsTabFields, friendlyDescriptions, allowsNative, defaultUpscalerMode, renderDimensions, segmentedTitleControls,
   advancedGroups, runtimeHighlights, keybindGroups, sprintModeOptions, promptStyleOptions, autoCenterOptions, hdrSliderFields, autoPadLayoutControl, pathsReady,
+  launchSlider, reflexTabFields,
 } from '../src/controls.ts'
 import { getLanguage, LAUNCHER_LANGUAGES, setLanguage, systemLocale, t } from '../src/i18n.ts'
 import { PALETTE_PRESETS } from '../src/palette.ts'
@@ -232,6 +233,125 @@ test('PlayStation input uses one localized select and preserves effects while SD
   }
 })
 
+test('Reflex 2 Frame Warp is a real switch and its launch sliders save numbers, name the engine default in the player\'s units and reset to unset', async () => {
+  assert.equal(titleSwitchOff.frame_warp, 'off')
+  assert.ok(friendlyDescriptions.frame_warp.includes('nvngx_latewarp.dll'))
+  const names = ['renderLaunchFieldRow', 'getFieldDimState', 'launchChoiceLabel', 'isLaunchModified',
+    'handleLaunchInput', 'handleLaunchSlider', 'setLaunchOptionValue', 'launchSliderReadout']
+  const functions = statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
+  assert.equal(functions.length, names.length)
+  const defaults = { dsInput: 'auto', frameWarpWithFg: true, frameWarpAhead: null, frameWarpInputDelayMs: null }
+  const config = { launch: { ...defaults } }
+  const saved = []
+  const readouts = {}
+  let nvidia = true
+  let warp = 'on'
+  let counted = 0
+  const state = {
+    el: id => readouts[id], syncSettingsCounts() { counted++ }, scheduleLaunchSave: text => { saved.push('later ' + text) },
+    config, boot: { defaultLaunch: defaults }, launchFields, launchSlider, hdrSliderFields, friendlyDescriptions,
+    getLanguage, t, esc, tx: (...args) => esc(t(...args)), icons: {}, renderSwitch, formatChoiceLabel: String,
+    HTMLInputElement: class {}, isNvidiaGpu: () => nvidia, settingValue: key => key === 'frame_warp' ? warp : 'default',
+    packages: [], runtimesChecked: true, refreshSettingsViewPreservingFocus() {},
+    saveConfig: async text => { saved.push(text) }, setNotice: text => { saved.push('notice ' + text) },
+  }
+  runInNewContext(launcherScript(functions.map(node => node.getText()).join('\n')), state)
+  const field = key => launchFields.find(f => f.key === key)
+  const render = key => state.renderLaunchFieldRow(field(key))
+  // One step of a slider. Returns what the row shows without a redraw.
+  const slide = (key, value) => {
+    const shown = { modified: false }
+    const classList = { toggle: (name, on) => { if (name === 'is-default') shown.modified = !on } }
+    const readout = readouts['slider-readout-' + key] = { textContent: '', classList: { toggle() {} } }
+    state.handleLaunchSlider({
+      dataset: { option: key }, valueAsNumber: value, classList,
+      setAttribute: (name, text) => { shown[name] = text }, style: { setProperty: (name, text) => { shown[name] = text } },
+    })
+    return { ...shown, text: readout.textContent }
+  }
+  for (const code of ['en', ...languages]) {
+    await setLanguage(code, null)
+    nvidia = true
+    warp = 'on'
+    Object.assign(config.launch, defaults)
+    saved.length = 0
+    counted = 0
+    const ms = t('ms')
+    if (code === 'ru') assert.equal(ms, 'мс')
+
+    let html = render('frameWarpAhead')
+    assert.match(html, /<input type="range" id="option-frameWarpAhead" class="slider-input is-default"\s+data-option="frameWarpAhead" min="0" max="1" step="0.05" value="0.5"\s+style="--fill:50%"/, code)
+    assert.ok(html.includes('id="slider-readout-frameWarpAhead">' + esc(t('Auto ({0})', '0.50')) + '</span>'), code)
+    assert.ok(html.includes('<label class="setting-label" for="option-frameWarpAhead">' + esc(t('Draw ahead')) + '</label>'), code)
+    assert.ok(!/ disabled>/.test(html) && !html.includes('is-modified'), code)
+    html = render('frameWarpInputDelayMs')
+    assert.match(html, /data-option="frameWarpInputDelayMs" min="0" max="10" step="0.5" value="0"\s+style="--fill:0%"/, code)
+    assert.ok(html.includes('>' + esc(t('Auto ({0})', '0.0 ' + ms)) + '</span>'), code)
+
+    assert.deepEqual(slide('frameWarpAhead', 0.35),
+      { modified: true, 'aria-valuetext': '0.35', '--fill': launchSlider(field('frameWarpAhead'), 0.35).pct + '%', text: '0.35' }, code)
+    assert.deepEqual(slide('frameWarpInputDelayMs', 2.5),
+      { modified: true, 'aria-valuetext': '2.5 ' + ms, '--fill': '25%', text: '2.5 ' + ms }, code)
+    state.handleLaunchInput(Object.assign(new state.HTMLInputElement(), { type: 'checkbox', checked: true, reportValidity: () => true }), 'frameWarpWithFg')
+    assert.deepEqual(config.launch, { dsInput: 'auto', frameWarpWithFg: true, frameWarpAhead: 0.35, frameWarpInputDelayMs: 2.5 })
+    assert.deepEqual(saved, ['later ' + t('Draw ahead') + ': 0.35', 'later ' + t('Input delay') + ': 2.5 ' + ms,
+      t('Frame Warp with Frame Generation') + ': ' + t('On')], code)
+    // The change event that follows an input event repeats its value and schedules nothing.
+    slide('frameWarpAhead', 0.35)
+    assert.deepEqual([saved.length, counted], [3, 2], code)
+    html = render('frameWarpAhead')
+    assert.match(html, /class="slider-input "\s+data-option="frameWarpAhead" min="0" max="1" step="0.05" value="0.35"/, code)
+    assert.ok(html.includes('id="slider-readout-frameWarpAhead">0.35</span>') && html.includes('is-modified'), code)
+    assert.ok(render('frameWarpInputDelayMs').includes('id="slider-readout-frameWarpInputDelayMs">' + esc('2.5 ' + ms) + '</span>'), code)
+    assert.match(render('frameWarpWithFg'), /<input type="checkbox" role="switch" id="option-frameWarpWithFg" data-option="frameWarpWithFg"[^>]* checked>/, code)
+
+    // Dragging back onto the engine default keeps an explicit number. Only reset unsets it.
+    assert.equal(slide('frameWarpAhead', 0.5).text, '0.50', code)
+    assert.equal(config.launch.frameWarpAhead, 0.5)
+    assert.ok(render('frameWarpAhead').includes('id="slider-readout-frameWarpAhead">0.50</span>'), code)
+    slide('frameWarpAhead', Number.NaN)
+    assert.equal(config.launch.frameWarpAhead, 0.5)
+    assert.equal(saved.at(-1), 'later ' + t('Draw ahead') + ': 0.50', code)
+    state.setLaunchOptionValue('frameWarpAhead', defaults.frameWarpAhead)
+    assert.equal(config.launch.frameWarpAhead, null)
+    assert.equal(saved.at(-1), t('Draw ahead') + ': ' + t('Default'), code)
+
+    // A hand-edited config can hold a value past the track. The thumb stops at the end,
+    // and the readout still names the number the game is started with.
+    Object.assign(config.launch, { frameWarpAhead: 1.5, frameWarpInputDelayMs: 30 })
+    html = render('frameWarpAhead')
+    assert.match(html, /class="slider-input "\s+data-option="frameWarpAhead" min="0" max="1" step="0.05" value="1"\s+style="--fill:100%"/, code)
+    assert.ok(html.includes('aria-valuetext="1.50"') && html.includes('id="slider-readout-frameWarpAhead">1.50</span>'), code)
+    html = render('frameWarpInputDelayMs')
+    assert.match(html, /data-option="frameWarpInputDelayMs" min="0" max="10" step="0.5" value="10"\s+style="--fill:100%"/, code)
+    assert.ok(html.includes('id="slider-readout-frameWarpInputDelayMs">' + esc('30.0 ' + ms) + '</span>'), code)
+    Object.assign(config.launch, { frameWarpAhead: null, frameWarpInputDelayMs: 2.5 })
+
+    // The tuning rows explain why they are locked, in the player's language.
+    for (const key of ['frameWarpWithFg', 'frameWarpAhead', 'frameWarpInputDelayMs']) {
+      warp = 'default'
+      let row = render(key)
+      assert.ok(/<input\b[^>]* disabled>/.test(row) && row.includes('is-dimmed'), code + ' ' + key)
+      assert.ok(row.includes(esc(t('Turn on Reflex 2 Frame Warp above to adjust this.'))), code + ' ' + key)
+      warp = 'on'
+      assert.ok(!/<input\b[^>]* disabled>/.test(render(key)), code + ' ' + key)
+      nvidia = false
+      row = render(key)
+      assert.ok(/<input\b[^>]* disabled>/.test(row) && row.includes(esc(t('Requires an NVIDIA graphics card.'))), code + ' ' + key)
+      nvidia = true
+    }
+    // A switch left on from another card can still be turned off there.
+    nvidia = false
+    assert.deepEqual({ ...state.getFieldDimState('frame_warp') }, { disabled: false })
+    warp = 'default'
+    assert.deepEqual({ ...state.getFieldDimState('frame_warp') }, { disabled: true, offHint: t(friendlyDescriptions.frame_warp) })
+    nvidia = true
+    assert.deepEqual({ ...state.getFieldDimState('frame_warp') }, { disabled: false })
+    assert.deepEqual({ ...state.getFieldDimState('reflex') }, { disabled: false })
+  }
+  await setLanguage('en', null)
+})
+
 test('Graphics groups the F9 size with its switch and translates both the label and hint', async () => {
   assert.equal(graphicsTabFields.filter(key => key === 'panel_scale').length, 1)
   assert.equal(graphicsTabFields[graphicsTabFields.indexOf('perfOverlay') + 1], 'panel_scale')
@@ -265,7 +385,7 @@ test('Perf Alerts follows overlay size and localizes the native F11 hint and all
 test('Frame Warp and reach show localized requirements and preserve degree choices', async () => {
   const warp = { key: 'frame_warp', label: 'Reflex 2 Frame Warp' }
   const reach = { key: 'frame_warp_reach', label: 'Frame Warp reach', defaultDetail: '1.9', choices: ['1.0', '1.5', '1.9', '2.5', '3.0', '4.0'] }
-  assert.equal(upscalingTabFields[upscalingTabFields.indexOf(warp.key) + 1], reach.key)
+  assert.equal(reflexTabFields[reflexTabFields.indexOf(warp.key) + 1], reach.key)
   const names = ['renderTitleSettingRow', 'getFieldDimState', 'formatChoiceLabel']
   const functions = statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
   const values = { upscaler: 'fsr', frame_generation: '2x' }

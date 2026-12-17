@@ -60,8 +60,9 @@ function graphicsPresets() {
 
 // Preserve the player's output size, FPS cap and other independent choices.
 // Track them alongside the preset so changing any graphics row also clears it.
+// Reflex now lives on its own tab. Keep its slot so saved snapshots still match.
 function graphicsSnapshot(): string {
-  return JSON.stringify([...graphicsTabFields, ...postfxFields, ...upscalingTabFields, ...worldFields, ...advancedEngineFields]
+  return JSON.stringify([...graphicsTabFields, ...postfxFields, ...upscalingTabFields, 'reflex', 'frame_warp', 'frame_warp_reach', ...worldFields, ...advancedEngineFields]
     .map(key => key in state.config.launch ? state.config.launch[key as keyof LaunchOptions] : settingValue(key)))
 }
 

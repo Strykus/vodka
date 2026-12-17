@@ -64,7 +64,7 @@ export const pathFields: PathFieldMeta[] = [
   },
 ]
 
-export type LaunchControlType = 'segmented' | 'select' | 'toggle' | 'integer' | 'decimal' | 'dll'
+export type LaunchControlType = 'segmented' | 'select' | 'toggle' | 'integer' | 'decimal' | 'slider' | 'dll'
 
 export interface LaunchFieldMeta {
   key: keyof LaunchOptions
@@ -76,6 +76,9 @@ export interface LaunchFieldMeta {
   unit?: string
   min?: number
   max?: number
+  /** Slider only: the step, and the engine default shown while the option is unset. */
+  step?: number
+  fallback?: number
 }
 
 const pairChoices = (...values: string[]): [string, string][] => values.map(v => [v, v])
@@ -256,6 +259,33 @@ export const launchFields: LaunchFieldMeta[] = [
     choices: [['0', 'Auto'], ...pairChoices('5', '6', '7', '8')],
   },
   {
+    key: 'frameWarpWithFg',
+    label: 'Frame Warp with Frame Generation',
+    description: 'Keeps Frame Warp active while DLSS Frame Generation is on.',
+    control: 'toggle',
+  },
+  {
+    key: 'frameWarpAhead',
+    label: 'Draw ahead',
+    description: 'Predicts mouse turns ahead by this share of a frame. 0 turns it off. High values overshoot on sudden stops.',
+    control: 'slider',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    fallback: 0.5,
+  },
+  {
+    key: 'frameWarpInputDelayMs',
+    label: 'Input delay',
+    description: 'Warps to where the mouse was this many milliseconds ago. Above 0, Draw ahead is not used.',
+    control: 'slider',
+    min: 0,
+    max: 10,
+    step: 0.5,
+    fallback: 0,
+    unit: 'ms',
+  },
+  {
     key: 'dlssPreset',
     label: 'DLSS model preset',
     description: 'Changes how DLSS rebuilds the image. Leave on Auto if unsure.',
@@ -343,6 +373,7 @@ export const launchFields: LaunchFieldMeta[] = [
 export const settingsTabs: { id: SettingsTab; label: string }[] = [
   { id: 'graphics', label: 'Display' },
   { id: 'upscaling', label: 'Upscaling & Frame Gen' },
+  { id: 'reflex', label: 'NVIDIA Reflex' },
   { id: 'quality', label: 'Quality & World' },
   { id: 'effects', label: 'Effects & Camera' },
   { id: 'keybinds', label: 'Mouse & Keyboard' },
@@ -525,10 +556,10 @@ export const upscalingTabFields: string[] = [
   'frame_generation',
   'frame_generator',
   'useMfgUnlocker',
-  'reflex',
-  'frame_warp',
-  'frame_warp_reach',
 ]
+
+/** NVIDIA Reflex tab: latency mode, Reflex 2 Frame Warp and its launch tuning. */
+export const reflexTabFields: string[] = ['reflex', 'frame_warp', 'frame_warp_reach', 'frameWarpWithFg', 'frameWarpAhead', 'frameWarpInputDelayMs']
 
 /** Game & everyday paths tab (launch preference + core user directories). */
 export const gameTabLaunchFields: string[] = ['gameLanguage', 'autoMinimize', 'skipIntro', 'weatherFix', 'rainFix', 'rain_fix']
@@ -848,4 +879,24 @@ export function fovSlider(
 
 export function fovSetting(choices: string[], position: number): string {
   return choices[position - 1] ?? 'default'
+}
+
+// Launch-option sliders store a number, or null while the engine default applies.
+// The thumb then rests on that default and the readout names it.
+export function launchSlider(field: LaunchFieldMeta, value: number | null) {
+  const min = field.min ?? 0
+  const max = field.max ?? 1
+  const step = field.step ?? 1
+  const isDefault = value == null || !Number.isFinite(value)
+  // A hand-edited config may hold any value the core accepts, past the end of the track
+  // or between two steps. The thumb stays on the track. The number is the one the game gets.
+  const stored = isDefault ? field.fallback ?? min : value
+  const position = Math.min(max, Math.max(min, stored))
+  const fixed = stored.toFixed((String(step).split('.')[1] ?? '').length)
+  return {
+    min, max, step, isDefault,
+    value: position,
+    number: Math.abs(Number(fixed) - stored) < 1e-9 ? fixed : String(stored),
+    pct: max > min ? 100 * (position - min) / (max - min) : 0,
+  }
 }

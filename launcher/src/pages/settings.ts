@@ -4,9 +4,9 @@ import { fitBadges, icons, launchFields, settingsTabs } from '../controls'
 import { currentFit, renderFitBar } from '../vram-fit'
 import { setNotice, updateSyncPill } from '../feedback'
 import { t } from '../i18n'
-import { flushSettingWrites, saveConfig } from '../persistence'
+import { flushSettingWrites, saveConfig, scheduleLaunchSave } from '../persistence'
 import {
-  el, focusPath, formatChoiceLabel, formatSliderReadout, launchChoiceLabel, replaceContent, settingValue, tx,
+  el, focusPath, formatChoiceLabel, formatSliderReadout, launchChoiceLabel, launchSliderReadout, replaceContent, settingValue, tx,
 } from '../render'
 import { state } from '../state'
 import type { LaunchOptions, SettingsTab } from '../types'
@@ -32,12 +32,14 @@ async function flushPendingWrites(): Promise<void> {
       state.colorSaveTimer = undefined
       void saveConfig().catch(() => undefined)
     }
+    if (state.launchSaveTimer !== undefined) void saveConfig().catch(() => undefined)
     if (state.bindingsSaveTimer !== undefined) void persistBindings()
     void flushSettingWrites()
     const pending = [state.configQueue, state.settingsQueue, state.bindingsQueue]
     await Promise.all(pending)
     if (pending[0] === state.configQueue && pending[1] === state.settingsQueue && pending[2] === state.bindingsQueue &&
-        state.colorSaveTimer === undefined && state.bindingsSaveTimer === undefined && state.settingFlushTimer === undefined) break
+        state.colorSaveTimer === undefined && state.launchSaveTimer === undefined &&
+        state.bindingsSaveTimer === undefined && state.settingFlushTimer === undefined) break
   }
   if (state.lastSaveFailure && state.lastSaveFailure !== previousFailure) throw state.lastSaveFailure.error
 }
@@ -57,6 +59,29 @@ function syncSliderInPlace(key: string): void {
     readout.classList.toggle('is-default', sl.isDefault)
   }
   syncSettingsCounts()
+}
+
+// A launch-option slider moves on every pointer step and key repeat. Apply the value and
+// update only its fill and readout: a redraw would replace the element under the pointer
+// or the focus. One save follows the last step.
+function handleLaunchSlider(slider: HTMLInputElement): void {
+  const field = launchFields.find(f => f.key === slider.dataset.option)
+  const value = slider.valueAsNumber
+  if (!field || field.control !== 'slider' || !Number.isFinite(value)) return
+  // The change event repeats the value of the last input event.
+  if (state.config.launch[field.key] === value) return
+  Object.assign(state.config.launch, { [field.key]: value })
+  const sl = launchSliderReadout(field, value)
+  slider.setAttribute('aria-valuetext', sl.text)
+  slider.style.setProperty('--fill', `${sl.pct}%`)
+  slider.classList.toggle('is-default', sl.isDefault)
+  const readout = el('slider-readout-' + field.key)
+  if (readout) {
+    readout.textContent = sl.text
+    readout.classList.toggle('is-default', sl.isDefault)
+  }
+  syncSettingsCounts()
+  scheduleLaunchSave(`${t(field.label)}: ${sl.text}`)
 }
 
 function refreshSettingsViewPreservingFocus(): void {
@@ -292,6 +317,7 @@ export {
   drawSettingsTabContent,
   flushPendingWrites,
   handleLaunchInput,
+  handleLaunchSlider,
   refreshSettingsViewPreservingFocus,
   setLaunchOptionValue,
   settingsPage,

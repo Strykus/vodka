@@ -4,8 +4,8 @@ import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
-import { launcherScript, statements } from './launcher-source.mjs'
-import { launchFields, pathFields, percentageKeys, percentageSlider } from '../src/controls.ts'
+import { launcherScript, modules, statements } from './launcher-source.mjs'
+import { launchFields, launchSlider, pathFields, percentageKeys, percentageSlider } from '../src/controls.ts'
 import { LAUNCHER_LANGUAGES, setLanguage, t } from '../src/i18n.ts'
 import {
   actionContexts, bindingChanged, bindingConflicts, bindingDefaults, defaultKeys, resetBinding,
@@ -31,7 +31,7 @@ const definitions = [
 
 test('each editable launcher, title, path and binding setting has exactly one section', () => {
   const sections = settingsSections(definitions)
-  assert.equal(sections.length, 10)
+  assert.equal(sections.length, 11)
   assert.equal(raw.length, 81)
   assert.deepEqual(sections.find(s => s.id === 'experimental').keys, raw.map(m => m[1]))
   const actions = [...bindings.match(/const ACTION_KEYS:[^=]+= &(\[[^;]+\]);/)[1].matchAll(/"(\w+)"/g)].map(m => m[1])
@@ -59,6 +59,124 @@ test('Game pairs the experimental rain toggle with its live F10 override', () =>
   assert.ok(game.keys.includes('rainFix'))
   assert.ok(game.keys.includes('rain_fix'))
   assert.equal(regular.find(m => m[1] === 'rain_fix')[3], 'Now')
+})
+
+test('NVIDIA Reflex owns Reflex, Frame Warp and its launch tuning, and unset sliders rest on the engine default', () => {
+  const sections = settingsSections(definitions)
+  assert.deepEqual(sections.slice(0, 3).map(s => s.id), ['graphics', 'upscaling', 'reflex'])
+  assert.deepEqual(sections.find(s => s.id === 'reflex').keys,
+    ['reflex', 'frame_warp', 'frame_warp_reach', 'frameWarpWithFg', 'frameWarpAhead', 'frameWarpInputDelayMs'])
+  assert.ok(!sections.find(s => s.id === 'upscaling').keys.includes('reflex'))
+  assert.match(title, /key: "frame_warp",[\s\S]*?target: Target::FrameWarp,\s+choices: &\[c\("off", 0\.0\), c\("on", 1\.0\)\]/)
+  assert.ok(definitions.some(d => d.key === 'frame_warp' && !d.advanced))
+  assert.ok(!startOnly.has('frame_warp'))
+
+  const field = key => launchFields.find(f => f.key === key)
+  assert.equal(field('frameWarpWithFg').control, 'toggle')
+  const ahead = field('frameWarpAhead')
+  const delay = field('frameWarpInputDelayMs')
+  assert.deepEqual([ahead.control, ahead.min, ahead.max, ahead.step, ahead.fallback, ahead.unit], ['slider', 0, 1, 0.05, 0.5, undefined])
+  assert.deepEqual([delay.control, delay.min, delay.max, delay.step, delay.fallback, delay.unit], ['slider', 0, 10, 0.5, 0, 'ms'])
+
+  assert.deepEqual(launchSlider(ahead, null), { min: 0, max: 1, step: 0.05, isDefault: true, value: 0.5, number: '0.50', pct: 50 })
+  // The unit is translated where the readout is written.
+  assert.deepEqual(launchSlider(delay, null), { min: 0, max: 10, step: 0.5, isDefault: true, value: 0, number: '0.0', pct: 0 })
+  // An explicit value equal to the engine default is still the player's own choice.
+  assert.equal(launchSlider(ahead, 0.5).isDefault, false)
+  assert.equal(launchSlider(delay, 0).isDefault, false)
+  for (let step = 0; step <= 20; step++) {
+    const value = Number((step * 0.05).toFixed(2))
+    const slider = launchSlider(ahead, value)
+    assert.equal(slider.number, value.toFixed(2))
+    assert.ok(Math.abs(slider.pct - step * 5) < 1e-9)
+  }
+  assert.deepEqual([launchSlider(delay, 2.5).number, launchSlider(delay, 2.5).pct], ['2.5', 25])
+  // Hand-edited configs may hold any value the core accepts. The thumb stays on the track,
+  // but the number is the stored one: that is what the game is started with.
+  for (const [field, stored, value, number] of [
+    [ahead, 2, 1, '2.00'], [ahead, 1.5, 1, '1.50'], [delay, 50, 10, '50.0'], [delay, 25, 10, '25.0'],
+  ]) {
+    const slider = launchSlider(field, stored)
+    assert.deepEqual([slider.value, slider.pct, slider.number, slider.isDefault], [value, 100, number, false])
+  }
+  // A value between two steps is not rounded to a number the game does not get.
+  assert.deepEqual([launchSlider(ahead, 0.333).number, launchSlider(delay, 0.25).number], ['0.333', '0.25'])
+  assert.equal(launchSlider(ahead, 0.1 + 0.2).number, '0.30')
+  assert.equal(launchSlider(ahead, Number.NaN).isDefault, true)
+})
+
+test('a held key on a launch slider applies every step in place and saves once after the last one', async () => {
+  const names = ['handleLaunchSlider', 'launchSliderReadout', 'scheduleLaunchSave', 'saveConfig', 'setLaunchOptionValue',
+    'launchChoiceLabel', 'flushPendingWrites']
+  const functions = statements.filter(node => ts.isFunctionDeclaration(node) && names.includes(node.name?.text))
+  assert.equal(functions.length, names.length)
+  const timers = new Map()
+  const writes = []
+  const flashes = []
+  const readout = { textContent: '', classList: { toggle() {} } }
+  let timerId = 0
+  let redraws = 0
+  let counted = 0
+  const state = {
+    config: { paths: {}, launch: { frameWarpAhead: null, frameWarpInputDelayMs: null } },
+    boot: {}, launchFields, launchSlider, t, getLanguage: () => 'en', structuredClone, formatChoiceLabel: String,
+    configQueue: Promise.resolve(), settingsQueue: Promise.resolve(), bindingsQueue: Promise.resolve(),
+    savingCount: 0, lastSaveFailure: undefined, updateSyncPill() {}, flushSettingWrites() {},
+    flashSaved: text => { flashes.push(text) }, reportSaveFailure(error) { throw error },
+    el: () => readout, syncSettingsCounts() { counted++ }, refreshSettingsViewPreservingFocus() { redraws++ },
+    invoke: async (command, args) => { writes.push([command, args.config.launch.frameWarpAhead]) },
+    window: {
+      setTimeout(run, ms) { timers.set(++timerId, { run, ms }); return timerId },
+      clearTimeout(id) { timers.delete(id) },
+    },
+  }
+  runInNewContext(launcherScript(functions.map(node => node.getText()).join('\n')), state)
+  const step = value => state.handleLaunchSlider({
+    dataset: { option: 'frameWarpAhead' }, valueAsNumber: value, setAttribute() {}, style: { setProperty() {} }, classList: { toggle() {} },
+  })
+
+  // The webview sends both an input and a change event for every key repeat.
+  for (let repeat = 1; repeat <= 10; repeat++) {
+    const value = Number((0.5 + repeat * 0.05).toFixed(2))
+    step(value)
+    step(value)
+    assert.equal(state.config.launch.frameWarpAhead, value)
+    assert.equal(readout.textContent, value.toFixed(2))
+    assert.equal(timers.size, 1)
+  }
+  assert.deepEqual([writes.length, redraws, counted], [0, 0, 10])
+  const [pending] = timers.values()
+  assert.equal(pending.ms, 200)
+  pending.run()
+  await state.configQueue
+  assert.deepEqual(writes, [['save_config', 1]])
+  assert.deepEqual(flashes, [t('Saved · {0}', 'Draw ahead: 1.00')])
+  assert.deepEqual([timers.size, state.launchSaveTimer], [0, undefined])
+
+  // Play, an update or a path change must not start from the value before the last step.
+  step(0.25)
+  assert.equal(timers.size, 1)
+  await state.flushPendingWrites()
+  assert.deepEqual([timers.size, state.launchSaveTimer, writes.length], [0, undefined, 2])
+  assert.deepEqual(writes.at(-1), ['save_config', 0.25])
+
+  // Any other save already carries the step, so a reset is not followed by a stale one.
+  step(0.75)
+  state.setLaunchOptionValue('frameWarpAhead', null)
+  assert.deepEqual([timers.size, state.launchSaveTimer, redraws], [0, undefined, 1])
+  await state.configQueue
+  assert.deepEqual(writes.slice(2), [['save_config', null]])
+  assert.equal(flashes.at(-1), t('Saved · {0}', 'Draw ahead: ' + t('Default')))
+
+  // Both events reach this handler before the generic one, which saves and redraws at once.
+  const wiring = modules.find(file => file.fileName === 'main.ts').text
+  const change = wiring.slice(wiring.indexOf("app.addEventListener('change'"), wiring.indexOf("app.addEventListener('input'"))
+  const input = wiring.slice(wiring.indexOf("app.addEventListener('input'"), wiring.indexOf("'toggle'"))
+  for (const handler of [change, input]) {
+    assert.match(handler, /target\.type === 'range' && target\.dataset\.option\) \{\s+(\/\/[^\n]*\s+)?handleLaunchSlider\(target\)/)
+  }
+  assert.ok(change.indexOf('handleLaunchSlider(target)') < change.indexOf('handleLaunchInput(target'))
+  assert.ok(!input.includes('handleLaunchInput'))
 })
 
 test('percentage sliders round-trip all runtime choices, including irregular steps and 100% defaults', () => {

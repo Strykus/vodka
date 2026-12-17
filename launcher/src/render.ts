@@ -11,6 +11,7 @@ import {
   icons,
   isBinarySwitchDef,
   launchFields,
+  launchSlider,
   pathFields,
   renderDimensions,
   segmentedTitleControls,
@@ -263,6 +264,14 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
   if (!isNvidiaGpu() && ['dlssPreset', 'dlssInt8', 'ray_reconstruction', 'reflex', 'mfgUnlocker', 'useMfgUnlocker'].includes(key)) {
     return { disabled: true, offHint: t('DLSS needs an RTX card. FSR works on most GPUs.') }
   }
+  if (key === 'frameWarpWithFg' || key === 'frameWarpAhead' || key === 'frameWarpInputDelayMs') {
+    if (!isNvidiaGpu()) {
+      return { disabled: true, offHint: t('Requires an NVIDIA graphics card.') }
+    }
+    if (settingValue('frame_warp') !== 'on') {
+      return { disabled: true, offHint: t('Turn on Reflex 2 Frame Warp above to adjust this.') }
+    }
+  }
   if (key === 'upscaler_mode' || key === 'upscaler_sharpening') {
     if (up === 'off') return { disabled: true, offHint: t('Choose DLSS, FSR or XeSS to adjust this.') }
   }
@@ -364,6 +373,13 @@ function formatSliderReadout(
     max: 30,
     pct: (clamped / 30) * 100,
   }
+}
+
+// Launch-option sliders: an unset option names the engine default it leaves in place.
+function launchSliderReadout(field: LaunchFieldMeta, value: number | null) {
+  const sl = launchSlider(field, value)
+  const amount = field.unit ? sl.number + ' ' + t(field.unit) : sl.number
+  return { ...sl, text: sl.isDefault ? t('Auto ({0})', amount) : amount }
 }
 
 function defaultResolutionLabel(): string {
@@ -579,6 +595,15 @@ function renderLaunchFieldRow(field: LaunchFieldMeta): string {
       </div>`
   } else if (field.control === 'toggle') {
     controlHtml = renderSwitch('option', field.key, field.label, Boolean(val), dim.disabled)
+  } else if (field.control === 'slider') {
+    const sl = launchSliderReadout(field, typeof val === 'number' ? val : null)
+    controlHtml = `
+      <div class="slider-control">
+        <input type="range" id="${id}" class="slider-input ${sl.isDefault ? 'is-default' : ''}"
+          data-option="${esc(field.key)}" min="${sl.min}" max="${sl.max}" step="${sl.step}" value="${sl.value}"
+          style="--fill:${sl.pct}%" aria-label="${tx(field.label)}" aria-valuetext="${esc(sl.text)}"${dim.disabled ? ' disabled' : ''}>
+        <span class="slider-readout ${sl.isDefault ? 'is-default' : ''}" id="slider-readout-${esc(field.key)}">${esc(sl.text)}</span>
+      </div>`
   } else {
     cellClass += ' num-cell'
     controlHtml = `
@@ -717,6 +742,7 @@ export {
   isTitleModified,
   larpRootDir,
   launchChoiceLabel,
+  launchSliderReadout,
   pathIndicator,
   renderFieldByKey,
   renderLaunchFieldRow,

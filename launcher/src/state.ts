@@ -85,6 +85,7 @@ class LauncherState {
   paletteOpen = false
   tokensOpen = false
   colorSaveTimer: number | undefined
+  launchSaveTimer: number | undefined
   bindingsState: Bindings | undefined
   bindingsSource: BindingsPayload['source'] | undefined
   bindingsLoading = false

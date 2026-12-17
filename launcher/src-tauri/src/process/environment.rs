@@ -99,6 +99,9 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_MIP_BIAS",
     "LARP_KEPT_MIPS_MB",
     "LARP_DSTORAGE_CACHE_GB",
+    "LARP_FRAME_WARP_WITH_FG",
+    "LARP_FRAME_WARP_AHEAD",
+    "LARP_FRAME_WARP_INPUT_DELAY_MS",
 ];
 
 /// A `LARP_*` variable (its name in upper case) the launcher owns: cleared before each launch
@@ -464,6 +467,18 @@ pub(super) fn build(
     }
     if let Some(cap) = launch.dstorage_cache_gb {
         child.env("LARP_DSTORAGE_CACHE_GB", cap.to_string());
+    }
+    // Reflex 2 Frame Warp tuning, read once when the core starts. The sliders are
+    // left unset while unset, so the core keeps its own default. The core warps
+    // under DLSS Frame Generation unless told not to: only "off" is exported.
+    if !launch.frame_warp_with_fg {
+        child.env("LARP_FRAME_WARP_WITH_FG", "0");
+    }
+    if let Some(ahead) = launch.frame_warp_ahead {
+        child.env("LARP_FRAME_WARP_AHEAD", ahead.to_string());
+    }
+    if let Some(delay) = launch.frame_warp_input_delay_ms {
+        child.env("LARP_FRAME_WARP_INPUT_DELAY_MS", delay.to_string());
     }
 
     if kind == Kind::Shaders {

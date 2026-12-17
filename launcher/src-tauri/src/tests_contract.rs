@@ -89,6 +89,7 @@ fn empty_config_has_the_windows_wire_defaults() {
             "weatherFix": false, "rainFix": false, "gpuCrashDiagnostics": false,
             "dsInput": "auto", "dsTriggers": true, "dsTriggerStrength": "strong",
             "dsLightbar": "dynamic", "dsHaptics": true, "dstorageCacheGb": null,
+            "frameWarpWithFg": true, "frameWarpAhead": null, "frameWarpInputDelayMs": null,
             "useMfgUnlocker": true, "mfgUnlocker": ""
         }
     }"#,

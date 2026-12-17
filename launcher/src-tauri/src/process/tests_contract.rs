@@ -163,6 +163,9 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         ds_lightbar: "amber".into(),
         ds_haptics: false,
         dstorage_cache_gb: Some(0),
+        frame_warp_with_fg: false,
+        frame_warp_ahead: Some(0.35),
+        frame_warp_input_delay_ms: Some(2.5),
         ..Default::default()
     };
     config
@@ -224,6 +227,9 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         ("LARP_DS_LIGHTBAR", "amber"),
         ("LARP_DS_TRIGGERS", "0"),
         ("LARP_DS_TRIGGER_STRENGTH", "weak"),
+        ("LARP_FRAME_WARP_AHEAD", "0.35"),
+        ("LARP_FRAME_WARP_INPUT_DELAY_MS", "2.5"),
+        ("LARP_FRAME_WARP_WITH_FG", "0"),
         ("LARP_GAME_LANGUAGE", "pt-BR"),
         ("LARP_HIDE_PIPELINE_BANNER", "1"),
         ("LARP_KEPT_MIPS_MB", "512"),
@@ -462,7 +468,8 @@ const MANAGED: &str = "
     DLSS_INT8 DLSS_INT8_DIR OWNED RT SUBRENDER_WORKERS LAZY_PIPELINES PERF_OVERLAY
     HIDE_PIPELINE_BANNER GAME_LANGUAGE ULTRAWIDE MODS_DIR NO_TEARING VSYNC ASYNC_COMPUTE
     WEATHER_FIX RAIN_FIX DS_TRIGGERS DS_HAPTICS DS_TRIGGER_STRENGTH DS_LIGHTBAR MIP_BIAS
-    KEPT_MIPS_MB DSTORAGE_CACHE_GB RESOLUTION DISPLAY_MODE HDR HDR_PAPER_WHITE FRAME_RATE UPSCALER
+    KEPT_MIPS_MB DSTORAGE_CACHE_GB FRAME_WARP_WITH_FG FRAME_WARP_AHEAD
+    FRAME_WARP_INPUT_DELAY_MS RESOLUTION DISPLAY_MODE HDR HDR_PAPER_WHITE FRAME_RATE UPSCALER
     UPSCALER_SCALE SHARPENING SHARPENER RR FRAME_GENERATION FRAME_GENERATOR REFLEX
     FRAME_WARP_MAX_DEG TEXTURE_DETAIL DEPTH_OF_FIELD FIRST_PERSON VIGNETTE AIM_VIGNETTE DARK_EDGES
     HEAT_HAZE DRAW_SCALE CROWD_DENSITY TRAFFIC_DENSITY PANEL_SCALE";

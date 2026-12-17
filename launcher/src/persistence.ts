@@ -25,6 +25,11 @@ function reportSaveFailure(error: unknown, retry?: () => Promise<void>): void {
 type ConfigEdit = { key: 'cacheDir' | 'larpExe' | 'gameDir', value: string, gameFile?: string } | { key: 'linux', value: LinuxOptions } | { key: 'rememberWindowState', value: boolean }
 
 function saveConfig(flashLabel?: string, edit?: ConfigEdit, retryEdit?: () => Promise<void>): Promise<void> {
+  // Every write carries all launch options, including a slider step still waiting to be saved.
+  if (state.launchSaveTimer !== undefined) {
+    window.clearTimeout(state.launchSaveTimer)
+    state.launchSaveTimer = undefined
+  }
   if (state.boot?.platform?.importPath) return Promise.reject(t('Review the previous settings before saving or playing.'))
   const snapshot = structuredClone(state.config)
   state.saveError = undefined
@@ -158,6 +163,14 @@ function scheduleColorSave(): void {
   }, 220)
 }
 
+// A slider moves on every pointer step and key repeat. Save once after the last one.
+function scheduleLaunchSave(flashLabel: string): void {
+  window.clearTimeout(state.launchSaveTimer)
+  state.launchSaveTimer = window.setTimeout(() => {
+    void saveConfig(flashLabel).catch(() => undefined)
+  }, 200)
+}
+
 async function refreshSettings(report = false): Promise<void> {
   if (state.savingCount > 0 || Object.keys(state.pendingSettingWrites).length > 0 || !state.config.paths.dataDir) return
   const request = ++state.settingsRequest
@@ -184,4 +197,5 @@ export {
   saveConfig,
   saveTitleSetting,
   scheduleColorSave,
+  scheduleLaunchSave,
 }

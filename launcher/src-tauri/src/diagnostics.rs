@@ -277,6 +277,8 @@ fn report(
             "vsync": opt.vsync, "allowTearing": opt.allow_tearing, "ultrawide": opt.ultrawide,
             "mipBias": opt.mip_bias, "streamBudget": opt.stream_budget, "cardBudget": opt.card_budget,
             "keptMipsMb": opt.kept_mips_mb, "subrenderWorkers": opt.subrender_workers,
+            "frameWarpWithFg": opt.frame_warp_with_fg, "frameWarpAhead": opt.frame_warp_ahead,
+            "frameWarpInputDelayMs": opt.frame_warp_input_delay_ms,
         });
         let _ = writeln!(text, "Current launch settings: {launch}");
     } else {

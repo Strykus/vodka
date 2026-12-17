@@ -640,6 +640,41 @@ fn a_slow_mouse_pan_leads_by_its_rate_and_a_flick_by_its_counts() {
 }
 
 #[test]
+fn draw_ahead_leads_a_turning_mouse_by_part_of_a_frame_and_never_a_stopped_or_delayed_one() {
+    assert_eq!(parse_ahead(" 0.35 "), Some(0.35));
+    assert_eq!(parse_ahead("9"), Some(2.0));
+    assert_eq!(parse_ahead("-1"), Some(0.0));
+    assert_eq!(parse_ahead("nan"), None);
+    assert_eq!(parse_ahead("half"), None);
+
+    // The pan of the test above, a 30 ms frame: half a frame is 15 ms more of its rate.
+    let (mut t, view, c) = mouse_pan();
+    t.push_mouse(104_000_000, 26, 0);
+    let led = t.predict_ahead(&view, c, 106_000_000, 0, 0.5, false);
+    let rate = t.mouse_yaw.weighted_scale() * 16.0 / 0.064;
+    assert!((led.raw[0] - rate * (0.006 + 0.015)).abs() < 1e-9, "{} vs {}", led.raw[0], rate * 0.021);
+
+    // Zero is the plain prediction.
+    let (mut t, view, c) = mouse_pan();
+    t.push_mouse(104_000_000, 26, 0);
+    let plain = t.predict_ahead(&view, c, 106_000_000, 0, 0.0, false);
+    assert!((plain.raw[0] - rate * 0.006).abs() < 1e-9);
+
+    // Stopped: nothing to lead by, so stopping cannot overshoot.
+    let (mut t, view, c) = mouse_pan();
+    t.push_mouse(101_000_000, 26, 0);
+    assert_eq!(t.predict_ahead(&view, c, 121_000_000, 0, 1.0, false).raw, [0.0; 2]);
+
+    // With an input delay the warp aims at a past mouse: no lead.
+    let delayed = |ahead| {
+        let (mut t, view, c) = mouse_pan();
+        t.push_mouse(104_000_000, 26, 0);
+        t.predict_ahead(&view, c, 106_000_000, 1_000_000, ahead, false).raw
+    };
+    assert_eq!(delayed(1.0), delayed(0.0));
+}
+
+#[test]
 fn an_uncalibrated_mouse_reports_calibrating_only_once_it_moved() {
     let mut t = PoseTracker::new(CameraTuning::parse(None, None));
     let v = test_view([0.0; 3], 0.0, 0.0);

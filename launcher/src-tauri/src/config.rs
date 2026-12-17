@@ -75,6 +75,11 @@ mod ds_input {
     }
 }
 
+/// The ranges the core clamps `LARP_FRAME_WARP_AHEAD` and
+/// `LARP_FRAME_WARP_INPUT_DELAY_MS` to. The settings sliders offer a narrower part.
+const FRAME_WARP_AHEAD_MAX: f32 = 2.0;
+const FRAME_WARP_INPUT_DELAY_MAX_MS: f32 = 50.0;
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LaunchOptions {
@@ -114,6 +119,9 @@ pub struct LaunchOptions {
     pub ds_lightbar: String,
     pub ds_haptics: bool,
     pub dstorage_cache_gb: Option<u64>,
+    pub frame_warp_with_fg: bool,
+    pub frame_warp_ahead: Option<f32>,
+    pub frame_warp_input_delay_ms: Option<f32>,
     pub use_mfg_unlocker: bool,
     pub mfg_unlocker: PathBuf,
 }
@@ -154,6 +162,9 @@ impl Default for LaunchOptions {
             ds_lightbar: "dynamic".into(),
             ds_haptics: true,
             dstorage_cache_gb: None,
+            frame_warp_with_fg: true,
+            frame_warp_ahead: None,
+            frame_warp_input_delay_ms: None,
             use_mfg_unlocker: true,
             mfg_unlocker: PathBuf::new(),
         }
@@ -258,6 +269,18 @@ impl Config {
                     config.launch.rt = "hardware".into();
                     dirty = true;
                 }
+                // The core clamps these itself. A hand-edited value outside its range
+                // would otherwise fail validation and block every later save and Play.
+                for (value, max) in [
+                    (&mut config.launch.frame_warp_ahead, FRAME_WARP_AHEAD_MAX),
+                    (&mut config.launch.frame_warp_input_delay_ms, FRAME_WARP_INPUT_DELAY_MAX_MS),
+                ] {
+                    let fixed = value.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, max));
+                    if fixed != *value {
+                        *value = fixed;
+                        dirty = true;
+                    }
+                }
                 if !SUPPORTED_LANGUAGES.contains(&config.language.as_str()) {
                     config.language = default_language();
                     dirty = true;
@@ -343,6 +366,18 @@ impl Config {
         ensure!(
             options.mip_bias.is_none_or(f32::is_finite),
             "Mip bias must be a finite number"
+        );
+        ensure!(
+            options
+                .frame_warp_ahead
+                .is_none_or(|ahead| (0.0..=FRAME_WARP_AHEAD_MAX).contains(&ahead)),
+            "Frame Warp draw ahead must be between 0 and 2"
+        );
+        ensure!(
+            options
+                .frame_warp_input_delay_ms
+                .is_none_or(|delay| (0.0..=FRAME_WARP_INPUT_DELAY_MAX_MS).contains(&delay)),
+            "Frame Warp input delay must be between 0 and 50 ms"
         );
         ensure!(
             matches!(options.prepare_mode.as_str(), "full" | "balanced" | "fast"),
@@ -636,6 +671,76 @@ mod tests {
             assert_eq!(config.launch.game_language, "auto");
             config.validate().unwrap();
         }
+    }
+
+    #[test]
+    fn frame_warp_tuning_is_unset_in_old_configs_round_trips_and_follows_the_core_range() {
+        // Saved before these options existed.
+        let old: Config = serde_json::from_str(r#"{"launch": {"mipBias": -0.5}}"#).unwrap();
+        assert!(old.launch.frame_warp_with_fg);
+        assert_eq!(old.launch.frame_warp_ahead, None);
+        assert_eq!(old.launch.frame_warp_input_delay_ms, None);
+        old.validate().unwrap();
+        // The settings page compares against serialized defaults: unset stays an explicit null.
+        let wire = serde_json::to_value(&old).unwrap();
+        assert_eq!(wire["launch"]["frameWarpWithFg"], true);
+        assert!(wire["launch"]["frameWarpAhead"].is_null());
+        assert!(wire["launch"]["frameWarpInputDelayMs"].is_null());
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-config.json");
+        fs::write(
+            &path,
+            r#"{"launch": {"frameWarpWithFg": true, "frameWarpAhead": 0.35, "frameWarpInputDelayMs": 2.5}}"#,
+        )
+        .unwrap();
+        let mut config = Config::load(dir.path()).unwrap();
+        assert!(config.launch.frame_warp_with_fg);
+        assert_eq!(config.launch.frame_warp_ahead, Some(0.35));
+        assert_eq!(config.launch.frame_warp_input_delay_ms, Some(2.5));
+        config.save(dir.path()).unwrap();
+        // Slider steps are written as chosen, not as widened single-precision values.
+        let saved: String = fs::read_to_string(&path)
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        assert!(
+            saved.contains(
+                r#""frameWarpWithFg":true,"frameWarpAhead":0.35,"frameWarpInputDelayMs":2.5,"#
+            ),
+            "{saved}"
+        );
+        assert_eq!(Config::load(dir.path()).unwrap(), config);
+
+        for (ahead, delay, valid) in [
+            (Some(0.0), Some(0.0), true),
+            (Some(2.0), Some(50.0), true),
+            (None, Some(10.0), true),
+            (Some(2.5), None, false),
+            (Some(-0.05), None, false),
+            (Some(f32::NAN), None, false),
+            (None, Some(50.5), false),
+            (None, Some(-1.0), false),
+            (None, Some(f32::INFINITY), false),
+        ] {
+            config.launch.frame_warp_ahead = ahead;
+            config.launch.frame_warp_input_delay_ms = delay;
+            assert_eq!(config.validate().is_ok(), valid, "{ahead:?} {delay:?}");
+        }
+
+        // A hand-edited file is brought back into the core's range and repaired on disk.
+        fs::write(
+            &path,
+            r#"{"launch": {"frameWarpAhead": 9, "frameWarpInputDelayMs": -3}}"#,
+        )
+        .unwrap();
+        let repaired = Config::load(dir.path()).unwrap();
+        assert_eq!(repaired.launch.frame_warp_ahead, Some(2.0));
+        assert_eq!(repaired.launch.frame_warp_input_delay_ms, Some(0.0));
+        repaired.validate().unwrap();
+        let on_disk: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(on_disk["launch"]["frameWarpAhead"], 2.0);
+        assert_eq!(on_disk["launch"]["frameWarpInputDelayMs"], 0.0);
     }
 
     #[test]

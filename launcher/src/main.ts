@@ -33,6 +33,7 @@ import {
   handleSettingsShortcut,
   syncSettingsCounts,
   handleLaunchInput,
+  handleLaunchSlider,
   refreshSettingsViewPreservingFocus,
   setLaunchOptionValue,
   syncSliderInPlace,
@@ -232,6 +233,9 @@ function wireEvents(): void {
     } else if (target.dataset.setting) {
       saveTitleSetting(target.dataset.setting, target.value)
       refreshSettingsViewPreservingFocus()
+    } else if (target instanceof HTMLInputElement && target.type === 'range' && target.dataset.option) {
+      // Already applied by the input event. A key repeat must not save and redraw each time.
+      handleLaunchSlider(target)
     } else if (target.dataset.option) {
       handleLaunchInput(target, target.dataset.option as keyof LaunchOptions)
     } else if (handleBindingChange(target)) {
@@ -278,6 +282,8 @@ function wireEvents(): void {
         saveTitleSetting(key, String(idx), undefined, 180)
         syncSliderInPlace(key)
       }
+    } else if (target.type === 'range' && target.dataset.option) {
+      handleLaunchSlider(target)
     } else if (handleBindingRange(target)) {
       syncSettingsCounts()
       return

@@ -117,6 +117,16 @@ static WITH_FG: AtomicBool = AtomicBool::new(true);
 const DEFAULT_REACH_DEG: f32 = 1.9;
 static MAX_DEG_BITS: AtomicU32 = AtomicU32::new(DEFAULT_REACH_DEG.to_bits());
 static INPUT_DELAY_MS_BITS: AtomicU32 = AtomicU32::new(0.0f32.to_bits());
+/// Draw ahead (`LARP_FRAME_WARP_AHEAD`): lead the mouse turn by this share of
+/// a native frame interval (0 off, 1 a whole interval), on top of the turn up
+/// to the warp. Too high overshoots on an abrupt stop.
+const DEFAULT_AHEAD: f32 = 0.5;
+static AHEAD_BITS: AtomicU32 = AtomicU32::new(DEFAULT_AHEAD.to_bits());
+
+/// Parses `LARP_FRAME_WARP_AHEAD`: a finite share, held within `0..=2`.
+fn parse_ahead(text: &str) -> Option<f32> {
+    text.trim().parse::<f32>().ok().filter(|a| a.is_finite()).map(|a| a.clamp(0.0, 2.0))
+}
 
 /// Parses `LARP_FRAME_WARP_MAX_DEG` using the same finite-and-clamped policy
 /// across both the GPU runtime and the F10 settings display.
@@ -282,6 +292,9 @@ fn camera_tuning() -> &'static CameraTuning {
         {
             INPUT_DELAY_MS_BITS.store(ms.clamp(0.0, 50.0).to_bits(), Ordering::Relaxed);
         }
+        if let Some(ahead) = std::env::var("LARP_FRAME_WARP_AHEAD").ok().as_deref().and_then(parse_ahead) {
+            AHEAD_BITS.store(ahead.to_bits(), Ordering::Relaxed);
+        }
         let orbit = std::env::var("LARP_FRAME_WARP_ORBIT").ok();
         let pitch = std::env::var("LARP_FRAME_WARP_PITCH").ok();
         let tuning = CameraTuning::parse(orbit.as_deref(), pitch.as_deref());
@@ -293,6 +306,7 @@ fn camera_tuning() -> &'static CameraTuning {
             edge_pad = edge_pad(),
             max_deg = f32::from_bits(MAX_DEG_BITS.load(Ordering::Relaxed)),
             input_delay_ms = f32::from_bits(INPUT_DELAY_MS_BITS.load(Ordering::Relaxed)),
+            ahead = f32::from_bits(AHEAD_BITS.load(Ordering::Relaxed)),
             "frame warp: effective tuning (LARP_FRAME_WARP_* overrides applied)"
         );
         tuning
@@ -929,7 +943,16 @@ impl PoseTracker {
         self.reset_prediction();
     }
 
+    #[cfg(test)]
     fn predict(&mut self, view: &View, c: ConsumedInput, now: u64, delay: u64, reset: bool) -> Prediction {
+        self.predict_ahead(view, c, now, delay, 0.0, reset)
+    }
+
+    /// [`Self::predict`] with draw ahead: `ahead` is the share of a native
+    /// frame interval the mouse turn is led by (no lead with an input delay).
+    fn predict_ahead(
+        &mut self, view: &View, c: ConsumedInput, now: u64, delay: u64, ahead: f64, reset: bool,
+    ) -> Prediction {
         let prev = self.prev_view.zip(self.prev_consumed);
         self.prev_view = Some(*view);
         self.prev_consumed = Some(c);
@@ -1083,7 +1106,12 @@ impl PoseTracker {
                     exact * scale[i] * remaining[i] * even + (1.0 - exact) * rate[i] * reach
                 });
                 let part = if reach > 0.0 { slow_fade(turn[0].hypot(turn[1]) / reach) } else { 1.0 };
-                turn.map(|t| t * part)
+                // Draw ahead: the warped frame is shown after `now`, so a mouse
+                // still turning is led by part of a frame at its current rate.
+                // A stopped mouse has no rate, and a slow pan's lead fades out.
+                let lead = if delay == 0 && ahead > 0.0 { frame_s.clamp(0.004, 0.05) * ahead } else { 0.0 };
+                let led = slow_fade(rate[0].hypot(rate[1]));
+                std::array::from_fn(|i| turn[i] * part + rate[i] * lead * led)
             } else if pad != [0.0; 2] && sampled && self.consumed.stick_epoch == c.stick_epoch {
                 self.stick_rate(now).map(|r| r * reach)
             } else {
@@ -1981,7 +2009,8 @@ pub(crate) fn record_warp(
         let mut tracker = POSE.lock().unwrap_or_else(|e| e.into_inner());
         let reset = inputs.reset || look_locked() || c.generation != GENERATION.load(Ordering::Acquire)
             || c.first != FIRST_PERSON.load(Ordering::Relaxed) || c.vehicle != VEHICLE.load(Ordering::Relaxed);
-        tracker.predict(&inputs.view, c, now, delay_ns, reset)
+        let ahead = f64::from(f32::from_bits(AHEAD_BITS.load(Ordering::Relaxed)));
+        tracker.predict_ahead(&inputs.view, c, now, delay_ns, ahead, reset)
     };
     // Until this frame is warped: a sticky failure, a mouse being learned, or
     // armed and waiting for a turn.
