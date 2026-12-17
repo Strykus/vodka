@@ -2425,6 +2425,20 @@ fn soft_triggers() -> std::sync::MutexGuard<'static, SoftToggle> {
     S.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The trigger context once the `SoftTriggers` toggle is applied. Soft triggers
+/// ramp wherever they are on: by themselves at the drill, and with T anywhere
+/// else on foot, a workout included. T at the drill turns the ramp off and
+/// leaves the instant, literal clicks a workout has.
+fn soft_context(scripted: TriggerContext, soft: bool) -> TriggerContext {
+    if soft {
+        TriggerContext::Drill
+    } else if scripted == TriggerContext::Drill {
+        TriggerContext::Digital
+    } else {
+        scripted
+    }
+}
+
 /// Keep both ramps and momentary pressures with the mouse so losing focus
 /// or closing capture discards them along with mouse movement.
 #[derive(Default)]
@@ -3471,13 +3485,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
         context,
         soft_key,
     );
-    // The drill ramps only while soft triggers are on; T turns them off there
-    // (instant clicks), and on elsewhere on foot (the ramp outside a workout).
-    let triggers = match scripted {
-        TriggerContext::Drill if !soft => TriggerContext::Digital,
-        TriggerContext::Idle if foot_gameplay && soft => TriggerContext::Drill,
-        other => other,
-    };
+    let triggers = soft_context(scripted, foot_gameplay && soft);
     let mode = TriggerMode::select(
         gameplay && !unlocked && context != StickContext::Radio && !larp_gpu::pipeline::holding_input(),
         actual_seat,
@@ -6797,6 +6805,25 @@ mod tests {
         assert!(!s.decide(false, true, true, idle, false));
         assert!(s.decide(false, true, true, idle, true));
         assert!(!s.decide(false, false, true, idle, false));
+    }
+
+    #[test]
+    fn soft_triggers_ramp_wherever_they_are_on_and_click_where_they_are_off() {
+        use TriggerContext::{Digital, Drill, Idle};
+        let mode = |scripted, soft| TriggerMode::select(true, Seat::None, soft_context(scripted, soft), false);
+        // On: the drill by itself, and T on a plain walk or in a workout.
+        for scripted in [Idle, Digital, Drill] {
+            assert_eq!(soft_context(scripted, true), Drill);
+            assert!(mode(scripted, true) == TriggerMode::Scripted);
+        }
+        // Off: T at the drill leaves a workout's literal clicks, never a ramp.
+        assert_eq!(soft_context(Drill, false), Digital);
+        assert_eq!(soft_context(Digital, false), Digital);
+        assert!(mode(Drill, false) == TriggerMode::Digital);
+        assert!(mode(Digital, false) == TriggerMode::Digital);
+        // Nothing scripted and no toggle: the usual on-foot triggers.
+        assert_eq!(soft_context(Idle, false), Idle);
+        assert!(mode(Idle, false) == TriggerMode::Off);
     }
 
 }
