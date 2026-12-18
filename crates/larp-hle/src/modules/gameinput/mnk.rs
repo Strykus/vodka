@@ -805,14 +805,22 @@ impl FlightControls {
         let yaw_stole_rb = b.buttons.iter().any(|&(vk, bit)| {
             bit == RIGHT_SHOULDER && vk != 0 && yaw.contains(&vk)
         });
-        let space_is_only_x = b.buttons.contains(&(0x20, X))
-            && !b.buttons.iter().any(|&(vk, bit)| vk == 0x20 && bit != X);
+        let space_is_only = |button| {
+            b.buttons.contains(&(0x20, button)) && !b.buttons.iter().any(|&(vk, bit)| vk == 0x20 && bit != button)
+        };
+        // Space as A alone (`A = Space, N, Enter`) gives way too, while another
+        // key keeps A in the pilot seat: piloting, Space is then RB (fire, and
+        // the character switch), the key the prompts show for RB there.
+        let a_kept = b.buttons.iter().any(|&(vk, bit)| {
+            bit == A && vk != 0 && vk != 0x20 && !yaw.contains(&vk) && flight.remaining(vk) != 0
+        });
+        let space_free = space_is_only(X) || (space_is_only(A) && a_kept);
         // A fire row replaces the fallback; the caps still trade places when
         // Space fires and Q yaws, as with the stock rows.
         let space_fires = if flight.fire.is_empty() {
-            yaw_stole_rb && space_is_only_x && !yaw.contains(&0x20)
+            yaw_stole_rb && space_free && !yaw.contains(&0x20) && flight.remaining(0x20) == 0x20
         } else {
-            flight.fire.iter().any(|&vk| overlaps(vk, 0x20)) && yaw_stole_rb && space_is_only_x
+            flight.fire.iter().any(|&vk| overlaps(vk, 0x20)) && yaw_stole_rb && space_is_only(X)
         };
         if space_fires {
             if flight.fire.is_empty() {
@@ -830,6 +838,21 @@ impl FlightControls {
             }
         }
         flight
+    }
+
+    /// The pilot seat's prompt bits (`larp_game::prompts::hook::SEAT_AIR*`)
+    /// for what these keys press: the yaw keys always; W / S on the triggers
+    /// only while pitch has keys of its own and no throttle keys are set;
+    /// Space on RB only with the Space fallback.
+    fn prompt_bits(&self, b: &Bindings) -> u8 {
+        let mut bits = SEAT_AIRCRAFT_PROMPT;
+        if !self.pitch[0].is_empty() && self.throttle[0].is_empty() {
+            bits |= SEAT_AIR_THROTTLE_PROMPT;
+        }
+        if self.fire_fallback == 0x20 {
+            bits |= SEAT_AIR_SPACE_PROMPT;
+        }
+        bits
     }
 
     /// Remove only claimed physical keys, e.g. RShift still works for a
@@ -2099,19 +2122,26 @@ pub fn seat_prompts() -> u8 {
 /// `larp_game::prompts::hook::SEAT_ARM`: an `ArmVehicles` machine, whose lean
 /// keys move its arm.
 const SEAT_ARM_PROMPT: u8 = 8;
+/// `larp_game::prompts::hook::SEAT_AIRCRAFT`: piloting, Q / E are X / B (yaw).
+const SEAT_AIRCRAFT_PROMPT: u8 = 2;
+/// `larp_game::prompts::hook::SEAT_AIR_THROTTLE_WS`: piloting, W / S are RT / LT.
+const SEAT_AIR_THROTTLE_PROMPT: u8 = 16;
+/// `larp_game::prompts::hook::SEAT_AIR_SPACE_RB`: piloting, Space is RB.
+const SEAT_AIR_SPACE_PROMPT: u8 = 32;
 
 /// Prompt bits (`larp_game::prompts::hook::SEAT_*`): driving outside the
-/// cinematic camera and the radio menu, W / S are RT / LT (1); piloting, the
-/// aircraft keys (2); on a motorbike with `BikeBoost` on the right mouse
-/// button, RMB is LS (4).
-fn seat_prompt_bits(seat: Seat, cinematic: bool, radio_menu: bool, motorbike: bool, boost_vk: u8) -> u8 {
+/// cinematic camera and the radio menu, W / S are RT / LT (1); piloting
+/// outside the vehicle menu (`menu`), the aircraft keys `flight`
+/// ([`FlightControls::prompt_bits`]); on a motorbike with `BikeBoost` on the
+/// right mouse button, RMB is LS (4).
+fn seat_prompt_bits(seat: Seat, cinematic: bool, menu: bool, motorbike: bool, boost_vk: u8, flight: u8) -> u8 {
     let driving = matches!(seat, Seat::Driver | Seat::BoatDriver);
     let mut bits = 0;
-    if driving && !cinematic && !radio_menu {
+    if driving && !cinematic && !menu {
         bits |= 1;
     }
-    if seat == Seat::AircraftPilot {
-        bits |= 2;
+    if seat == Seat::AircraftPilot && !menu {
+        bits |= flight;
     }
     if driving && motorbike && boost_vk == 2 {
         bits |= 4;
@@ -2850,7 +2880,10 @@ fn eval_pad(
     let driving_shortcuts = driving_buttons && !cinematic && !quick_nav_held;
     let horn_active = driving_shortcuts && b.horn != 0;
     let handbrake_active = driving_shortcuts && seat == Seat::Driver && b.handbrake != 0;
-    let piloting = flying && !quick_nav_held;
+    // Holding D-Pad Left (the vehicle menu: mode, aircraft, radio) yields them
+    // too: there LB / RB (Q / E) pick the radio station and A (Space) turns
+    // the radio off, as in a car.
+    let piloting = flying && !quick_nav_held && !pilot_vehicle_menu(b, &other_held);
     // While piloting, fire's keys press nothing else either.
     let other_held = |vk| {
         let key = if piloting { b.flight.remaining_piloting(vk) } else if flying { b.flight.remaining(vk) } else { vk };
@@ -3265,6 +3298,13 @@ fn manual_stick_held(b: &Bindings, unlocked: bool, held: impl Fn(u8) -> bool) ->
     !unlocked && b.right_stick_mouse != 0 && held(b.right_stick_mouse) && !held(0x0D) && !held(0x09)
 }
 
+/// Piloting, a D-Pad Left key (`DpadLeft = Left, X`) is held: the vehicle
+/// menu (mode, aircraft, radio) is open, where the yaw keys press their own
+/// buttons (Q / E = LB / RB, the radio station) and Space its own (A).
+fn pilot_vehicle_menu(b: &Bindings, held: impl Fn(u8) -> bool) -> bool {
+    b.buttons.iter().any(|&(vk, bit)| bit == LEFT && vk != 0 && held(vk))
+}
+
 fn control_seat(actual: Seat, keyboard_driving: bool, force_foot: bool, context: StickContext) -> Seat {
     if keyboard_driving && !force_foot && context != StickContext::Minigame {
         actual
@@ -3478,11 +3518,20 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     // The vehicle's radio menu (`RadioWS`): driving with `DpadLeft` (Z) held,
     // W / S point the sticks up / down while held (its sections: mode, car,
     // radio), not gas / brake.
+    // Piloting with D-Pad Left held (the vehicle menu): the yaw keys press
+    // LB / RB there (`eval_pad`) and, with `RadioWS`, W / S choose as at the wheel.
+    let pilot_menu = ui == UiMode::None
+        && seat == Seat::AircraftPilot
+        && pilot_vehicle_menu(b, |vk| {
+            let key = b.flight.remaining(vk);
+            key != 0 && held(key)
+        });
     let radio_menu = foot_radio
         || (b.native_actions.radio_ws
-            && driving
-            && (vehicle_menu_held
-                || b.buttons.iter().any(|&(vk, bit)| bit == LEFT && vk != 0 && !lean_key(b, vk) && held(vk))));
+            && (pilot_menu
+                || (driving
+                    && (vehicle_menu_held
+                        || b.buttons.iter().any(|&(vk, bit)| bit == LEFT && vk != 0 && !lean_key(b, vk) && held(vk))))));
     let (radio_y, (block_up, block_down)) = {
         let mut r = RADIO_KEYS.lock().unwrap_or_else(|e| e.into_inner());
         let up = b.axes[5].iter().copied().any(&held);
@@ -3504,7 +3553,10 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     DRIVING_PROMPTS.store(driving && ui == UiMode::None, Relaxed);
     DRIVING_SEAT.store(driving, Relaxed);
     SEAT_PROMPTS.store(
-        seat_prompt_bits(seat, cinematic, radio_menu, driving && motorbike_now(), b.bike_boost)
+        seat_prompt_bits(
+            seat, cinematic, radio_menu || pilot_menu, driving && motorbike_now(), b.bike_boost,
+            b.flight.prompt_bits(b),
+        )
             // An `ArmVehicles` machine: its arm's prompt (LS up / down) shows Shift / X.
             | if driving && arm_vehicle_now(&b.arm_vehicles) { SEAT_ARM_PROMPT } else { 0 },
         Relaxed,
@@ -3567,7 +3619,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     } else if route_driving {
         gameplay_controls.layout = selected;
         driving_caps(b, seat, gameplay_controls.layout)
-    } else if in_world && seat == Seat::AircraftPilot && !quick_nav && !radial_wheel {
+    } else if in_world && seat == Seat::AircraftPilot && !quick_nav && !pilot_menu && !radial_wheel {
         b.flight.caps
     } else {
         larp_game::prompts::KeyCapLayout::default()
@@ -5735,18 +5787,79 @@ mod tests {
 
     #[test]
     fn the_prompts_follow_the_keys_of_the_seat() {
+        let air = SEAT_AIRCRAFT_PROMPT | SEAT_AIR_SPACE_PROMPT;
         // Driving: W / S are the triggers, outside the cinematic camera and the radio menu.
-        assert_eq!(seat_prompt_bits(Seat::Driver, false, false, false, 2), 1);
-        assert_eq!(seat_prompt_bits(Seat::Driver, true, false, false, 2), 0);
-        assert_eq!(seat_prompt_bits(Seat::Driver, false, true, false, 2), 0);
-        assert_eq!(seat_prompt_bits(Seat::BoatDriver, false, false, false, 2), 1);
-        // Piloting: the aircraft keys.
-        assert_eq!(seat_prompt_bits(Seat::AircraftPilot, false, false, false, 2), 2);
+        assert_eq!(seat_prompt_bits(Seat::Driver, false, false, false, 2, air), 1);
+        assert_eq!(seat_prompt_bits(Seat::Driver, true, false, false, 2, air), 0);
+        assert_eq!(seat_prompt_bits(Seat::Driver, false, true, false, 2, air), 0);
+        assert_eq!(seat_prompt_bits(Seat::BoatDriver, false, false, false, 2, air), 1);
+        // Piloting: the aircraft keys, none while its vehicle menu is held.
+        assert_eq!(seat_prompt_bits(Seat::AircraftPilot, false, false, false, 2, air), air);
+        assert_eq!(seat_prompt_bits(Seat::AircraftPilot, false, true, false, 2, air), 0);
         // A motorbike with the boost on RMB; a bicycle or another boost key keeps Shift.
-        assert_eq!(seat_prompt_bits(Seat::Driver, false, false, true, 2), 5);
-        assert_eq!(seat_prompt_bits(Seat::Driver, false, false, true, b'B'), 1);
+        assert_eq!(seat_prompt_bits(Seat::Driver, false, false, true, 2, air), 5);
+        assert_eq!(seat_prompt_bits(Seat::Driver, false, false, true, b'B', air), 1);
         // On foot: nothing.
-        assert_eq!(seat_prompt_bits(Seat::None, false, false, true, 2), 0);
+        assert_eq!(seat_prompt_bits(Seat::None, false, false, true, 2, air), 0);
+    }
+
+    /// Our `bindings.ini`: Space is A (N / Enter too), Q / E are LB / RB on
+    /// foot and the yaw keys in flight, X is D-Pad Left (the vehicle menu),
+    /// and pitch stays on W / S (`AircraftPitch* = none`).
+    const OUR_FLIGHT_INI: &str = "MoveUp = W\nMoveDown = S\nMoveLeft = A\nMoveRight = D\n\
+        RT = Mouse1\nLT = Mouse2\nA = Space, N, Enter\nB = C, Backspace\nX = R\nY = F\n\
+        LB = Q\nRB = E\nLS = Shift\nRS = H, Mouse3\nDpadDown = LCtrl, Down\n\
+        DpadLeft = Left, X\nDpadRight = Right, V\nHandbrake = Space\n\
+        AircraftYawLeft = Q\nAircraftYawRight = E\nQuickThrow = G\n\
+        AircraftPitchForward = none\nAircraftPitchBack = none\n";
+
+    #[test]
+    fn our_keys_piloting_space_is_rb_and_the_yaw_keys_pick_stations_in_the_vehicle_menu() {
+        let b = parse(OUR_FLIGHT_INI).unwrap();
+        assert_eq!(b.flight.fire_fallback, 0x20);
+        assert_eq!(b.flight.caps, larp_game::prompts::KeyCapLayout::default());
+        let fly = |vks: &[u8]| flight_pad(&b, vks, Seat::AircraftPilot, UiMode::None);
+        // Flying: Space is RB (as its prompt shows), N / Enter keep A, Q / E yaw.
+        assert_eq!(fly(&[0x20]).buttons, RIGHT_SHOULDER);
+        assert_eq!(fly(b"N").buttons, A);
+        assert_eq!(fly(&[13]).buttons, A);
+        assert_eq!(fly(b"Q").buttons, X);
+        assert_eq!(fly(b"E").buttons, B);
+        assert_eq!((fly(&[1]).right_trigger, fly(&[2]).left_trigger), (1.0, 1.0));
+        assert_eq!(fly(b"W").left_y, 1.0);
+        assert_eq!(fly(b"G").buttons, LEFT_STICK);
+        // The vehicle menu held (X or Left): Q / E are LB / RB (the station), Space is A.
+        for menu in [b'X', 37] {
+            assert_eq!(fly(&[menu, b'Q']).buttons, LEFT | LEFT_SHOULDER);
+            assert_eq!(fly(&[menu, b'E']).buttons, LEFT | RIGHT_SHOULDER);
+            assert_eq!(fly(&[menu, 0x20]).buttons, LEFT | A);
+        }
+        // Prompts: Q / E yaw and Space RB; the triggers keep the mouse (W / S pitch).
+        assert_eq!(b.flight.prompt_bits(&b), SEAT_AIRCRAFT_PROMPT | SEAT_AIR_SPACE_PROMPT);
+        // On foot and in a car nothing changes.
+        assert_eq!(flight_pad(&b, &[0x20], Seat::None, UiMode::None).buttons, A);
+        assert_eq!(flight_pad(&b, b"E", Seat::None, UiMode::None).buttons, RIGHT_SHOULDER);
+        assert_eq!(flight_pad(&b, b"Q", Seat::Driver, UiMode::None).buttons & LEFT_SHOULDER, LEFT_SHOULDER);
+    }
+
+    #[test]
+    fn space_as_a_keeps_a_when_it_is_the_only_a_key() {
+        // Without another A key, Space stays A in flight (no RB fallback).
+        let b = parse(&OUR_FLIGHT_INI.replace("A = Space, N, Enter", "A = Space")).unwrap();
+        assert_eq!(b.flight.fire_fallback, 0);
+        assert_eq!(flight_pad(&b, &[0x20], Seat::AircraftPilot, UiMode::None).buttons, A);
+        assert_eq!(b.flight.prompt_bits(&b), SEAT_AIRCRAFT_PROMPT);
+        // Space on two buttons, or yaw keys off RB: no fallback either.
+        for text in ["A = Space, N\nY = Space", "RB = E, Mouse5\nAircraftYawRight = Num6"] {
+            let custom = parse(&format!("{OUR_FLIGHT_INI}{text}\n")).unwrap();
+            assert_eq!(custom.flight.fire_fallback, 0, "{text}");
+        }
+        // The stock layout's pitch keys put the throttle on W / S, as its prompts show.
+        let stock = parse(DEFAULT_BINDINGS_INI).unwrap();
+        assert_eq!(
+            stock.flight.prompt_bits(&stock),
+            SEAT_AIRCRAFT_PROMPT | SEAT_AIR_THROTTLE_PROMPT | SEAT_AIR_SPACE_PROMPT,
+        );
     }
 
     #[test]
