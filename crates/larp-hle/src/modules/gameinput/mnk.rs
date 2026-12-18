@@ -842,9 +842,9 @@ impl FlightControls {
 
     /// The pilot seat's prompt bits (`larp_game::prompts::hook::SEAT_AIR*`)
     /// for what these keys press: the yaw keys always; W / S on the triggers
-    /// only while pitch has keys of its own and no throttle keys are set;
+    /// only while pitch has keys of its own and no throttle row is set;
     /// Space on RB only with the Space fallback.
-    fn prompt_bits(&self, b: &Bindings) -> u8 {
+    fn prompt_bits(&self) -> u8 {
         let mut bits = SEAT_AIRCRAFT_PROMPT;
         if !self.pitch[0].is_empty() && self.throttle[0].is_empty() {
             bits |= SEAT_AIR_THROTTLE_PROMPT;
@@ -3555,7 +3555,7 @@ pub(super) fn sample(keys: &[KeyState], taps: &mut Taps) -> Option<Sample> {
     SEAT_PROMPTS.store(
         seat_prompt_bits(
             seat, cinematic, radio_menu || pilot_menu, driving && motorbike_now(), b.bike_boost,
-            b.flight.prompt_bits(b),
+            b.flight.prompt_bits(),
         )
             // An `ArmVehicles` machine: its arm's prompt (LS up / down) shows Shift / X.
             | if driving && arm_vehicle_now(&b.arm_vehicles) { SEAT_ARM_PROMPT } else { 0 },
@@ -5835,7 +5835,7 @@ mod tests {
             assert_eq!(fly(&[menu, 0x20]).buttons, LEFT | A);
         }
         // Prompts: Q / E yaw and Space RB; the triggers keep the mouse (W / S pitch).
-        assert_eq!(b.flight.prompt_bits(&b), SEAT_AIRCRAFT_PROMPT | SEAT_AIR_SPACE_PROMPT);
+        assert_eq!(b.flight.prompt_bits(), SEAT_AIRCRAFT_PROMPT | SEAT_AIR_SPACE_PROMPT);
         // On foot and in a car nothing changes.
         assert_eq!(flight_pad(&b, &[0x20], Seat::None, UiMode::None).buttons, A);
         assert_eq!(flight_pad(&b, b"E", Seat::None, UiMode::None).buttons, RIGHT_SHOULDER);
@@ -5848,7 +5848,7 @@ mod tests {
         let b = parse(&OUR_FLIGHT_INI.replace("A = Space, N, Enter", "A = Space")).unwrap();
         assert_eq!(b.flight.fire_fallback, 0);
         assert_eq!(flight_pad(&b, &[0x20], Seat::AircraftPilot, UiMode::None).buttons, A);
-        assert_eq!(b.flight.prompt_bits(&b), SEAT_AIRCRAFT_PROMPT);
+        assert_eq!(b.flight.prompt_bits(), SEAT_AIRCRAFT_PROMPT);
         // Space on two buttons, or yaw keys off RB: no fallback either.
         for text in ["A = Space, N\nY = Space", "RB = E, Mouse5\nAircraftYawRight = Num6"] {
             let custom = parse(&format!("{OUR_FLIGHT_INI}{text}\n")).unwrap();
@@ -5857,7 +5857,7 @@ mod tests {
         // The stock layout's pitch keys put the throttle on W / S, as its prompts show.
         let stock = parse(DEFAULT_BINDINGS_INI).unwrap();
         assert_eq!(
-            stock.flight.prompt_bits(&stock),
+            stock.flight.prompt_bits(),
             SEAT_AIRCRAFT_PROMPT | SEAT_AIR_THROTTLE_PROMPT | SEAT_AIR_SPACE_PROMPT,
         );
     }
