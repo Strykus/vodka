@@ -275,14 +275,15 @@ S.boat = {
   mouse: { lmb: ["Fire", "combat"], rmb: ["Aim", "combat"], mmb: ["Look behind", "camera"], wheel: ["Weapon", "combat"], move: ["Look around", "camera"] },
 };
 S.air = {
-  name: "Helicopter & plane", note: "W A S D pitch and roll, Q / E yaw, Space throttle, Shift gear or throttle down.",
+  name: "Helicopter & plane", note: "W A S D pitch and roll, Q / E yaw, LMB / RMB throttle, Space fire. Hold X for the vehicle menu: there Q / E change the radio station.",
   keys: { ...HOT,
     W: ["Nose down", "vehicle"], S: ["Nose up", "vehicle"], A: ["Roll left", "vehicle"], D: ["Roll right", "vehicle"],
-    Q: ["Yaw left", "vehicle"], E: ["Yaw right", "vehicle"], Space: ["Throttle up / climb (RT)", "vehicle"],
-    LShift: ["Tap: landing gear; hold: throttle down / descend", "vehicle"],
+    Q: ["Yaw left; in the vehicle menu: LB (radio station)", "vehicle"], E: ["Yaw right; in the vehicle menu: RB (radio station)", "vehicle"],
+    Space: ["RB: fire, switch character; in the vehicle menu: A", "vehicle"], N: ["A", "action"], Enter: ["A", "action"],
+    G: ["Landing gear (LS)", "vehicle"], X: ["Vehicle menu (hold), W / S section", "menu"], Left: ["Vehicle menu (hold), W / S section", "menu"],
     F: ["Exit / bail out (Y)", "action"], Y: ["Cinematic camera", "camera"], H: ["Look behind (RS)", "camera"],
   },
-  mouse: { lmb: ["Fire (RB)", "combat"], rmb: ["Weapon wheel (hold)", "combat"], mmb: ["Look behind", "camera"], wheel: ["Next weapon", "combat"], move: ["Look around", "camera"] },
+  mouse: { lmb: ["Throttle up / climb (RT)", "vehicle"], rmb: ["Throttle down / descend (LT)", "vehicle"], mmb: ["Look behind", "camera"], wheel: ["Weapon", "combat"], move: ["Look around", "camera"] },
 };
 S.parachute = {
   name: "Parachute", note: "Skydiving and parachute flight.",
