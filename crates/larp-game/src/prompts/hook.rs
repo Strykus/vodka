@@ -754,8 +754,12 @@ pub fn set_seat_detector(detect: fn() -> u8) {
 /// At the wheel (not the cinematic camera, not the item wheel): W / S press
 /// RT / LT (gas / brake); the mouse buttons do not.
 pub const SEAT_DRIVE_TRIGGERS: u8 = 1;
-/// Piloting (VODKA 0.7.0 flight keys): W / S = RT / LT, Space = RB, Q / E = X / B.
+/// Piloting (outside the vehicle menu): Q / E = X / B (yaw).
 pub const SEAT_AIRCRAFT: u8 = 2;
+/// Piloting with pitch on keys of its own (VODKA 0.7.0 flight keys): W / S = RT / LT.
+pub const SEAT_AIR_THROTTLE_WS: u8 = 16;
+/// Piloting, the Space fallback: Space = RB (fire, the character switch).
+pub const SEAT_AIR_SPACE_RB: u8 = 32;
 /// On a motorbike / moped: RMB presses LS (boost), Shift does not.
 pub const SEAT_BIKE_BOOST: u8 = 4;
 /// At the wheel of an arm machine (`ArmVehicles`: excavator, bulldozer,
@@ -784,10 +788,11 @@ fn move_keys_icon(number: u64, ctx: Context) -> Option<u64> {
         // The radio menu's own section picker takes icon 27 as its movie
         // loads (no lookup); `keyboard.gfx` draws 27 as W / S for it.
         27 if ctx.radio_menu => Some(18),
-        // Flying (0.7.0): throttle W / S, fire Space, yaw Q / E.
-        37 if seat(SEAT_AIRCRAFT) => Some(12),
-        35 if seat(SEAT_AIRCRAFT) => Some(13),
-        36 if seat(SEAT_AIRCRAFT) => Some(30),
+        // Flying: throttle W / S (when pitch has its own keys), fire Space
+        // (the Space fallback), yaw Q / E.
+        37 if seat(SEAT_AIR_THROTTLE_WS) => Some(12),
+        35 if seat(SEAT_AIR_THROTTLE_WS) => Some(13),
+        36 if seat(SEAT_AIR_SPACE_RB) => Some(30),
         32 if seat(SEAT_AIRCRAFT) => Some(34),
         31 if seat(SEAT_AIRCRAFT) => Some(36),
         // Driving: gas W, brake S.
@@ -992,12 +997,20 @@ mod move_keys_tests {
 
     #[test]
     fn each_seat_shows_the_keys_that_press_its_controls() {
-        use super::{SEAT_AIRCRAFT, SEAT_ARM, SEAT_BIKE_BOOST, SEAT_DRIVE_TRIGGERS};
+        use super::{
+            SEAT_AIRCRAFT, SEAT_AIR_SPACE_RB, SEAT_AIR_THROTTLE_WS, SEAT_ARM, SEAT_BIKE_BOOST, SEAT_DRIVE_TRIGGERS,
+        };
         let seat = |seat| Context { seat, ..Context::default() };
-        // Flying: RT W, LT S, RB Space, X Q, B E; LB and the gear (LS) keep their own caps.
-        let air = seat(SEAT_AIRCRAFT);
+        // Flying (0.7.0 keys): RT W, LT S, RB Space, X Q, B E; LB and the gear (LS) keep their own caps.
+        let air = seat(SEAT_AIRCRAFT | SEAT_AIR_THROTTLE_WS | SEAT_AIR_SPACE_RB);
         let shown: Vec<_> = [37, 35, 36, 34, 32, 31, 16].iter().map(|&n| move_keys_icon(n, air)).collect();
         assert_eq!(shown, [Some(12), Some(13), Some(30), None, Some(34), Some(36), None]);
+        // Pitch on W / S: the triggers keep the mouse; RB Space and the yaw keys stay.
+        let ours = seat(SEAT_AIRCRAFT | SEAT_AIR_SPACE_RB);
+        let shown: Vec<_> = [37, 35, 36, 32, 31].iter().map(|&n| move_keys_icon(n, ours)).collect();
+        assert_eq!(shown, [None, None, Some(30), Some(34), Some(36)]);
+        // Without the Space fallback RB keeps its own cap.
+        assert_eq!(move_keys_icon(36, seat(SEAT_AIRCRAFT)), None);
         // Driving: RT W, LT S; on foot the mouse buttons stay.
         assert_eq!(move_keys_icon(37, seat(SEAT_DRIVE_TRIGGERS)), Some(12));
         assert_eq!(move_keys_icon(35, seat(SEAT_DRIVE_TRIGGERS)), Some(13));
