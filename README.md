@@ -2,7 +2,7 @@
 
 > **VODKA 0.7.7-KBM, an unofficial keyboard and mouse fork.** This branch is [skuza-oss/vodka](https://github.com/skuza-oss/vodka) v0.7.7 plus:
 >
-> - keyboard and mouse play with on-screen key prompts and a ready `bindings.ini` (planes and helicopters included), see [docs/kbm](docs/kbm) and [packaging/kbm](packaging/kbm);
+> - keyboard and mouse play with on-screen key prompts and a ready `bindings.ini` (planes and helicopters included) and an offline bind editor, `Bind-Editor.html`, that opens with a double click; see [docs/kbm](docs/kbm) and [packaging/kbm](packaging/kbm);
 > - NVIDIA Reflex 2 Frame Warp that keeps working with DLSS Frame Generation, plus draw ahead, set from the launcher's NVIDIA Reflex tab ([docs/frame-warp.md](docs/frame-warp.md));
 > - the open upstream fixes for flickering textures on NVIDIA, [#3894](https://github.com/skuza-oss/vodka/pull/3894) and [#3920](https://github.com/skuza-oss/vodka/pull/3920).
 >

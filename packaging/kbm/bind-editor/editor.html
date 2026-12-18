@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бинды VODKA @@VER@@</title>
+<meta name="claude:search" content="Визуальный редактор клавиш управления для мода VODKA @@VER@@: клавиатура и мышь. Сверху режимы (пешком, машина, мото, лодка, авиация, мини-игры, меню) и тёмная клавиатура, где на каждой клавише подписано действие; ниже действия по секциям техники с иконками клавиш. Клавишу меняют нажатием, изменения и конфликты подсвечены, есть выгрузка bindings.ini и картинки-шпаргалки. Похоже на экран настройки управления в игре.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f2f0ec,#0f1116);--panel:light-dark(#ffffff,#181b23);--panel2:light-dark(#f7f6f3,#1e222c);
+  --ink:light-dark(#15171c,#eceef3);--mute:light-dark(#5a5f6b,#9ca3b3);--line:light-dark(#dedbd5,#2b303c);
+  --pink:#ff3d7f;--pinkbg:light-dark(#ffe3ec,#3a1726);--teal:#0fa596;--tealbg:light-dark(#d9f4f0,#10302d);
+  --warn:#f05a1a;--warnbg:light-dark(#ffe6d9,#3a1f12);--hot:#8a78ff;
+  --f:"Archivo",system-ui,"Segoe UI",sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 var(--f);overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left,0px))}
+/* header */
+claude-header,.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px max(16px,3vw);background:#12141a;color:#f1f2f6;position:sticky;top:0;z-index:20;border-bottom:1px solid #262a35}
+.top h1{font-size:20px;font-weight:800;margin:0 8px 0 0;letter-spacing:-.01em;white-space:nowrap}
+.top label{display:flex;align-items:center;gap:6px;font-size:14px;color:#aeb4c2}
+.top select{max-width:min(250px,100%)}
+.top select,.top .btn{min-height:40px;border-radius:10px;border:1px solid #333948;background:#1d212b;color:#f1f2f6;padding:6px 10px;font-size:15px}
+.top .btn:hover{border-color:#566079}
+.top .btn.pri{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:600}
+.top .grow{flex:1 1 0}
+.top .btn[disabled]{opacity:.4;cursor:default}
+/* hero board */
+.hero{background:linear-gradient(180deg,#14161d,#0d0f14);color:#eef0f5;padding:18px 0 22px}
+.hero h2{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:4px 0 6px;font-weight:800;letter-spacing:-.02em}
+.hero p{margin:0;color:#a7aebd;max-width:75ch}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 12px}
+.tab{width:64px;height:54px;display:grid;place-items:center;padding:0;border-radius:14px;border:1px solid #333948;background:#1b1e27;color:#e8eaf0}
+.tab svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tab:hover{border-color:#566079}
+.tab[aria-selected=true]{background:#fff;color:#111;border-color:#fff}
+.mi{display:inline-grid;place-items:center;vertical-align:-4px;margin-right:10px}
+.mi svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lang{display:inline-flex}
+.top .lang .btn{min-width:44px;font-weight:700;font-size:14px}
+.top .lang .btn:first-child{border-radius:10px 0 0 10px}
+.top .lang .btn:last-child{border-radius:0 10px 10px 0;border-left:0}
+.top .lang .btn[aria-pressed=true]{background:#f1f2f6;color:#111;border-color:#f1f2f6}
+.views{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.views button{min-height:44px;display:inline-flex;align-items:center;gap:8px;border-radius:999px;border:1px solid var(--line);background:var(--panel);padding:6px 16px;font-weight:600;font-size:15px}
+.views button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.views button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.opts{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;font-size:14px;color:#a7aebd;margin-bottom:12px}
+.opts select{min-height:36px;border-radius:8px;border:1px solid #333948;background:#1b1e27;color:#eef0f5;padding:4px 8px;font-size:14px}
+.opts input{width:18px;height:18px;accent-color:var(--pink)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px}
+#lgdf[hidden]{display:none}
+.fillb{min-height:40px;border-radius:10px;border:1px dashed #e8c15a;background:#1d212b;color:#f3dc9b;padding:4px 12px;font-weight:600}
+.fillb[hidden]{display:none}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px}
+.boardbox{overflow:hidden;border-radius:18px;background:#191c24;border:1px solid #2a2f3b;box-shadow:0 20px 50px rgba(0,0,0,.45)}
+.board{display:flex;gap:26px;padding:20px;width:max-content;transform-origin:top left}
+.kb{display:flex;gap:16px;padding:12px;border-radius:12px;background:#0e1015;box-shadow:inset 0 2px 8px rgba(0,0,0,.7)}
+.blk{display:flex;flex-direction:column;gap:6px}
+.r{display:flex;gap:6px;height:58px}.r.g{height:12px}
+.k{--w:1;width:calc(var(--w)*58px + (var(--w) - 1)*6px);height:58px;flex:none;border-radius:9px;border:1px solid #07080b;
+  background:linear-gradient(180deg,#2b303c,#222631);color:#6f7889;box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 3px 0 #07080b;
+  display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;text-align:left;padding:5px 6px 6px;position:relative;overflow:hidden}
+.k.blank{visibility:hidden}
+.k b{font-size:12px;font-weight:800;line-height:1;color:inherit}
+.k em{font-style:normal;font-size:10.5px;font-weight:600;line-height:1.1;color:#f3f5f9;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.k.on{background:linear-gradient(180deg,#1d5a55,#173f3c);border-color:#0b2a27;color:#8ff1e5}
+.k.chg{background:linear-gradient(180deg,#7a2141,#561630);border-color:#2b0a17;color:#ffc2d6;box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 3px 0 #2b0a17,0 0 16px rgba(255,61,127,.35)}
+.k.bad{background:repeating-linear-gradient(135deg,#7a3214 0 8px,#5e260f 8px 16px);color:#ffd0b8}
+.k.hot{background:linear-gradient(180deg,#3b3566,#2c2750);color:#c9c1ff}
+.k.dflt{outline:2px dashed #e8c15a;outline-offset:-4px}
+.insp .dn{color:#e8c15a;font-style:normal;font-size:13px}
+.k.sel{outline:3px solid #fff;outline-offset:1px}
+.k:hover{filter:brightness(1.18)}
+.mouse{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:12px;background:#0e1015;box-shadow:inset 0 2px 8px rgba(0,0,0,.7)}
+.mouse .cap{font-size:13px;color:#8a93a6;margin:0 0 2px}
+.mouse .info{width:122px;font-size:12px;color:#a7aebd;line-height:1.3;margin-top:4px}
+body.capturing .k{cursor:crosshair}
+/* inspector */
+.insp{margin-top:14px;background:#191c24;border:1px solid #2a2f3b;border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;align-items:start}
+.insp[hidden]{display:none}
+.insp img{height:52px}
+.insp h3{margin:0;font-size:20px}
+.insp .modes{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:#c6ccd8;margin:4px 0 8px}
+.insp .modes s{color:#6f7889}
+.insp ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+.insp li{display:flex;gap:8px;align-items:center;font-size:15px}
+.insp .add{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.insp select{min-height:40px;border-radius:8px;border:1px solid #333948;background:#12141a;color:#eef0f5;padding:4px 8px;max-width:100%}
+.insp button{min-height:40px;border-radius:8px;border:1px solid #333948;background:#262b37;color:#eef0f5;padding:4px 12px}
+.xs{min-height:32px!important;min-width:32px;padding:0 8px!important;border-radius:8px}
+/* list */
+main{padding:22px 0 60px}
+.tools{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:14px}
+.tools input[type=search]{flex:1 1 240px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:8px 12px;font-size:16px}
+.tools label{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--mute)}
+.tools input[type=checkbox]{width:20px;height:20px;accent-color:var(--pink)}
+.secnav{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:15px;margin:0 0 18px}
+.secnav a{color:var(--ink);text-decoration:none;border-bottom:2px solid var(--line)}
+.secnav a:hover{border-color:var(--pink)}
+section.sec{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px clamp(14px,2.5vw,26px);margin-bottom:18px}
+section.sec>h2{margin:0;font-size:clamp(24px,3vw,32px);line-height:1.1;font-weight:800;letter-spacing:-.01em}
+section.sec>p{margin:4px 0 6px;color:var(--mute);max-width:80ch}
+h3.sub{margin:16px 0 4px;font-size:17px;color:var(--mute);font-weight:600}
+.rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,500px),1fr));column-gap:22px}
+.rows .row{border-top:1px solid var(--line)}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:10px 10px;border-radius:12px;border-top:1px solid var(--line)}
+.rt{flex:1 1 230px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.row.chg{background:var(--pinkbg);border-color:transparent}
+.row.bad{box-shadow:inset 4px 0 0 var(--warn)}
+.row.dim{opacity:.38}
+.row[hidden],#list [hidden],.secnav[hidden]{display:none!important}
+.rn{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
+.rn b{font-size:17px;font-weight:600}
+.pad{font-size:13px;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:0 6px}
+.tag{font-size:13px;border-radius:6px;padding:0 7px;font-weight:600}
+.tag.ours{background:var(--tealbg);color:var(--teal)}
+.tag.fix{background:var(--tealbg);color:var(--teal)}
+.tag.cg{background:var(--pink);color:#fff}
+.tag.sh{color:var(--mute);border:1px dashed var(--line)}
+.tag.df{color:var(--mute)}
+.rd{font-size:14px;color:var(--mute);max-width:75ch}
+.rw{flex:1 1 100%;font-size:14px;color:var(--warn);font-weight:600}
+.rw:empty{display:none}
+.rov{flex:1 1 100%;font-size:14px;color:var(--mute)}
+.rov:empty{display:none}
+.slots{flex:0 1 auto;margin-left:auto;max-width:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+.slot{position:relative;display:flex;flex-direction:column;align-items:center;gap:0}
+.sb{min-height:56px;min-width:56px;border:2px dashed transparent;background:none;border-radius:12px;padding:2px;display:flex;align-items:center;justify-content:center}
+.sb img{height:46px;display:block}
+.sb:hover{border-color:var(--line)}
+.sb.cap{border-color:var(--pink);background:var(--pinkbg)}
+.sb.add{border-color:var(--line);color:var(--mute);font-size:24px;width:56px}
+.sb.none{border-color:var(--line);color:var(--mute);font-size:14px;padding:0 10px}
+.sb .raw{font-weight:800;font-size:14px;border:2px solid currentColor;border-radius:8px;padding:6px 8px}
+.slot small{font-size:13px;color:var(--mute);line-height:1}
+.slot .x{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--mute);font-size:14px;line-height:1;padding:0;display:none}
+.slot:hover .x,.slot:focus-within .x{display:block}
+.rst{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);padding:0 10px;font-size:14px;color:var(--mute)}
+.wasg{display:flex;align-items:center;gap:8px}
+.was{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--pink);font-weight:600}
+.was img{height:28px}
+.ctl{display:flex;align-items:center;gap:8px}
+.ctl input[type=number]{width:120px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);padding:4px 10px;font-size:16px}
+.ctl select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);padding:4px 10px;font-size:16px}
+.sw{appearance:none;width:52px;height:30px;border-radius:999px;background:var(--line);position:relative;cursor:pointer;margin:0;transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}
+.sw:checked{background:var(--teal)}.sw:checked::after{left:25px}
+textarea#extras{width:100%;min-height:120px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);padding:10px;font:14px/1.45 ui-monospace,Consolas,monospace}
+.out{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.out button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);padding:0 14px;font-weight:600}
+.out button.pri{background:var(--pink);border-color:var(--pink);color:#fff}
+pre#ini{max-height:420px;overflow:auto;background:#12141a;color:#e7eaf1;border-radius:12px;padding:14px;font:13.5px/1.5 ui-monospace,Consolas,monospace;margin:0}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px;background:#1a1d25;border-radius:14px;padding:14px}
+.gal figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:4px;color:#c6ccd8;font-size:13px;text-align:center}
+.gal img{height:46px;max-width:100%}
+.gal figure.used{color:#8ff1e5}
+.note{font-size:14px;color:var(--mute)}
+/* capture bar */
+.capbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(760px,calc(100% - 24px));background:#12141a;color:#f1f2f6;border:2px solid var(--pink);border-radius:16px;padding:14px 16px;z-index:50;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.capbar[hidden]{display:none}
+.capbar p{margin:0 0 10px}
+.capzone{border:2px dashed #4b5263;border-radius:12px;padding:16px;text-align:center;color:#a7aebd;margin-bottom:10px;user-select:none}
+.capbtns{display:flex;flex-wrap:wrap;gap:8px}
+.capbtns button{min-height:44px;border-radius:10px;border:1px solid #333948;background:#1d212b;color:#f1f2f6;padding:0 12px}
+.toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#12141a;color:#fff;border-radius:10px;padding:10px 16px;z-index:60;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.toast[hidden]{display:none}
+dialog{border:0;border-radius:16px;padding:16px;max-width:min(96vw,1100px);background:var(--panel);color:var(--ink)}
+dialog img{max-width:100%;display:block;border-radius:8px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+@media(max-width:700px){claude-header,.top{position:static}.top h1{width:100%}.tab{width:52px;height:48px}.tab svg{width:26px;height:26px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<claude-header class="top">
+  <h1 data-t="title">Бинды VODKA @@VER@@</h1>
+  <label><span data-t="preset">Набор</span> <select id="preset"></select></label>
+  <label><span data-t="cmp">Сравнить с</span> <select id="refsel"></select></label>
+  <label class="btn" for="file" style="cursor:pointer" data-t="open">Открыть bindings.ini</label>
+  <input id="file" type="file" accept=".ini,.txt,text/plain" hidden>
+  <span class="grow"></span>
+  <span class="lang" role="group" aria-label="Language / Язык"><button class="btn" data-lang="ru" lang="ru">RU</button><button class="btn" data-lang="en" lang="en">EN</button></span>
+  <button class="btn" id="undo" data-tt="undo" title="Отменить (Ctrl+Z)">↶</button>
+  <button class="btn" id="redo" data-tt="redo" title="Вернуть (Ctrl+Y)">↷</button>
+  <button class="btn" id="png" data-t="png">Картинка PNG</button>
+  <button class="btn pri" id="save" data-t="save">Скачать bindings.ini</button>
+</claude-header>
+
+<div class="hero">
+  <div class="wrap">
+    <h2 id="mtitle"></h2>
+    <p id="mnote"></p>
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="opts">
+      <label><span data-t="layout">Раскладка геймпада в игре</span> <select id="layout">
+        <option value="ours" data-t="layoutOurs">Как в Custom (A прыжок, LS бег)</option>
+        <option value="std" data-t="layoutStd">Стандартная игры (A бег, X прыжок)</option>
+      </select></label>
+      <label><input type="checkbox" id="numpad"> <span data-t="numpad">Цифровой блок</span></label>
+      <span class="legend"><span><i style="background:#1d5a55"></i><span data-t="lgOn">назначено</span></span><span><i style="background:#7a2141"></i><span data-t="lgChg">изменено</span></span><span><i style="background:#7a3214"></i><span data-t="lgBad">конфликт</span></span><span><i style="background:#3b3566"></i><span data-t="lgHot">горячая клавиша мода</span></span><span id="lgdf"><i style="outline:2px dashed #e8c15a;outline-offset:-3px"></i><span data-t="lgDf">строки нет в файле, игра берёт своё по умолчанию</span></span></span>
+      <button class="fillb" id="fillmiss" hidden></button>
+    </div>
+    <div class="boardbox" id="boardbox"><div class="board" id="board"></div></div>
+    <div class="insp" id="insp" hidden></div>
+  </div>
+</div>
+
+<main class="wrap">
+  <div class="views" id="views" role="group"></div>
+  <div class="tools">
+    <input type="search" id="q" data-tp="search" placeholder="Найти действие или клавишу: «фары», «Space», «радио»">
+    <label><input type="checkbox" id="onlychg"> <span data-t="onlyChg">Только изменённые</span></label>
+  </div>
+  <nav class="secnav" id="secnav"></nav>
+  <div id="list"></div>
+
+  <section class="sec" id="s-extras">
+    <h2 data-t="exH">Другие строки файла</h2>
+    <p data-t="exP">Строки, которых нет в списке выше (ArmVehicles, SoftThrottle и другие). Они попадут в файл как есть, их можно править здесь.</p>
+    <textarea id="extras" spellcheck="false"></textarea>
+  </section>
+
+  <section class="sec" id="s-out">
+    <h2 data-t="outH">Готовый bindings.ini</h2>
+    <p data-t="outP">Кладётся рядом с vodka.exe (или в папку данных, если так настроено в лаунчере). Строки в [скобках] игра и лаунчер пропускают, они только делят файл на секции. Действия, которых не было в исходном файле и которые ты не трогал, записаны комментарием: игра возьмёт для них своё значение по умолчанию.</p>
+    <div class="out">
+      <button class="pri" id="save2" data-t="save">Скачать bindings.ini</button>
+      <button id="copy" data-t="copy">Копировать текст</button>
+      <button id="png2" data-t="png2">Картинка: все бинды с иконками</button>
+    </div>
+    <pre id="ini"></pre>
+  </section>
+
+  <section class="sec" id="s-icons">
+    <h2 data-t="icH">Все иконки клавиш</h2>
+    <p data-t="icP">125 иконок в стиле наших подсказок: вся клавиатура, цифровой блок, кнопки и колесо мыши, сочетания для стиков. Подсвечены клавиши, занятые в текущих биндах. Подпись — как клавиша пишется в bindings.ini.</p>
+    <div class="out"><button id="galpng" data-t="galpng">Скачать лист иконок PNG</button></div>
+    <div class="gal" id="gal"></div>
+  </section>
+</main>
+
+<div class="capbar" id="capbar" hidden>
+  <p id="captext"></p>
+  <div class="capzone" id="capzone" tabindex="0" data-t="capzone">Нажми клавишу, кликни кнопкой мыши здесь или покрути колесо. Можно кликнуть клавишу на схеме вверху.</div>
+  <div class="capbtns">
+    <button data-tok="Shift" data-t="anyShift">Любой Shift</button>
+    <button data-tok="Ctrl" data-t="anyCtrl">Любой Ctrl</button>
+    <button data-tok="Alt" data-t="anyAlt">Любой Alt</button>
+    <button data-tok="WheelUp" data-t="wUp">Колесо ↑</button>
+    <button data-tok="WheelDown" data-t="wDown">Колесо ↓</button>
+    <button id="capclear" data-t="clear">Очистить</button>
+    <button id="capcancel" data-t="cancel">Отмена</button>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+<dialog id="dlg"><p id="dlgtext" class="note"></p><img id="dlgimg" alt=""><div class="out"><button id="dlgclose" data-t="close">Закрыть</button></div></dialog>
+
+<script type="text/plain" id="ini-my">@@MY@@</script>
+<script type="text/plain" id="ini-def">@@DEF@@</script>
+<script type="text/plain" id="ini-stock">@@STOCK@@</script>
+
+<script>
+{
+const PROFILE = '@@PROFILE@@', P077 = PROFILE === '077', HAS_STOCK = !P077, V = '@@VER@@';
+// ---------- keys ----------
+const VK = {Mouse1:1,Mouse2:2,Mouse3:4,Mouse4:5,Mouse5:6,WheelUp:0x0E,WheelDown:0x0F,Backspace:8,Tab:9,Enter:13,Shift:16,LShift:0xA0,RShift:0xA1,
+  Ctrl:17,LCtrl:0xA2,RCtrl:0xA3,Alt:18,LAlt:0xA4,RAlt:0xA5,CapsLock:0x14,Esc:27,Space:32,PageUp:0x21,PageDown:0x22,End:0x23,Home:0x24,
+  Left:37,Up:38,Right:39,Down:40,Insert:0x2D,Delete:0x2E,Semicolon:0xBA,Equals:0xBB,Comma:0xBC,Minus:0xBD,Period:0xBE,Slash:0xBF,Grave:0xC0,
+  LBracket:0xDB,Backslash:0xDC,RBracket:0xDD,Quote:0xDE,LWin:0x5B,RWin:0x5C,Apps:0x5D,PrtSc:0x2C,ScrLk:0x91,Pause:0x13,NumLock:0x90,
+  NumMul:0x6A,NumAdd:0x6B,NumSub:0x6D,NumDecimal:0x6E,NumDiv:0x6F};
+for (let i = 0; i < 26; i++) VK[String.fromCharCode(65 + i)] = 65 + i;
+for (let i = 0; i < 10; i++) { VK[String(i)] = 48 + i; VK['Num' + i] = 0x60 + i; }
+for (let i = 1; i <= 12; i++) VK['F' + i] = 0x6F + i;
+const BYVK = {}; for (const [id, v] of Object.entries(VK)) if (!(v in BYVK)) BYVK[v] = id;
+// keys the game knows only by hex code
+const HEXONLY = {LWin:1,RWin:1,Apps:1,PrtSc:1,ScrLk:1,Pause:1,NumLock:1,NumMul:1,NumAdd:1,NumSub:1,NumDecimal:1,NumDiv:1};
+const ALIAS = {MOUSE1:'Mouse1',LMB:'Mouse1',LEFTMOUSE:'Mouse1',MOUSE2:'Mouse2',RMB:'Mouse2',RIGHTMOUSE:'Mouse2',MOUSE3:'Mouse3',MMB:'Mouse3',
+  MOUSE4:'Mouse4',XBUTTON1:'Mouse4',MOUSE5:'Mouse5',XBUTTON2:'Mouse5',WHEELUP:'WheelUp',WHEELDOWN:'WheelDown',BACKSPACE:'Backspace',BACK:'Backspace',
+  TAB:'Tab',ENTER:'Enter',RETURN:'Enter',SHIFT:'Shift',LSHIFT:'LShift',LEFT_SHIFT:'LShift',LEFTSHIFT:'LShift',RSHIFT:'RShift',RIGHT_SHIFT:'RShift',RIGHTSHIFT:'RShift',
+  CTRL:'Ctrl',CONTROL:'Ctrl',LCTRL:'LCtrl',LCONTROL:'LCtrl',LEFT_CTRL:'LCtrl',LEFTCTRL:'LCtrl',RCTRL:'RCtrl',RCONTROL:'RCtrl',RIGHT_CTRL:'RCtrl',RIGHTCTRL:'RCtrl',
+  ALT:'Alt',MENU:'Alt',LALT:'LAlt',LMENU:'LAlt',LEFT_ALT:'LAlt',LEFTALT:'LAlt',RALT:'RAlt',RMENU:'RAlt',RIGHT_ALT:'RAlt',RIGHTALT:'RAlt',
+  CAPSLOCK:'CapsLock',CAPS:'CapsLock',ESC:'Esc',ESCAPE:'Esc',SPACE:'Space',SPACEBAR:'Space',PAGEUP:'PageUp',PGUP:'PageUp',PAGEDOWN:'PageDown',PGDN:'PageDown',
+  END:'End',HOME:'Home',LEFT:'Left',ARROW_LEFT:'Left',UP:'Up',ARROW_UP:'Up',RIGHT:'Right',ARROW_RIGHT:'Right',DOWN:'Down',ARROW_DOWN:'Down',
+  INSERT:'Insert',INS:'Insert',DELETE:'Delete',DEL:'Delete',SEMICOLON:'Semicolon',EQUALS:'Equals',PLUS:'Equals',COMMA:'Comma',MINUS:'Minus',
+  PERIOD:'Period',DOT:'Period',SLASH:'Slash',GRAVE:'Grave',TILDE:'Grave',LBRACKET:'LBracket',BACKSLASH:'Backslash',RBRACKET:'RBracket',QUOTE:'Quote',APOSTROPHE:'Quote'};
+for (let i = 0; i < 10; i++) { ALIAS['NUM' + i] = 'Num' + i; ALIAS['NUMPAD' + i] = 'Num' + i; }
+for (let i = 1; i <= 12; i++) ALIAS['F' + i] = 'F' + i;
+let LANG = 'ru';
+const L = (ru, en) => LANG === 'en' ? en : ru;
+const tr = v => Array.isArray(v) ? (LANG === 'en' ? v[1] : v[0]) : v;
+const NAME = {Mouse1:['ЛКМ','LMB'],Mouse2:['ПКМ','RMB'],Mouse3:['Средняя кнопка мыши','Middle mouse'],Mouse4:'Mouse 4',Mouse5:'Mouse 5',WheelUp:['Колесо вверх','Wheel up'],WheelDown:['Колесо вниз','Wheel down'],
+  Shift:['Shift (любой)','Shift (either)'],Ctrl:['Ctrl (любой)','Ctrl (either)'],Alt:['Alt (любой)','Alt (either)'],LShift:['Левый Shift','Left Shift'],RShift:['Правый Shift','Right Shift'],LCtrl:['Левый Ctrl','Left Ctrl'],RCtrl:['Правый Ctrl','Right Ctrl'],LAlt:['Левый Alt','Left Alt'],RAlt:['Правый Alt','Right Alt'],
+  Space:['Пробел','Space'],Up:'↑',Down:'↓',Left:'←',Right:'→',LBracket:'[',RBracket:']',Grave:'`',Semicolon:';',Quote:"'",Comma:',',Period:'.',Slash:'/',Backslash:'\\',Minus:'-',Equals:'=',
+  CapsLock:'Caps Lock',PageUp:'Page Up',PageDown:'Page Down',LWin:'Win',RWin:['Правый Win','Right Win'],Apps:'Menu',NumDiv:'Num /',NumMul:'Num *',NumSub:'Num -',NumAdd:'Num +',NumDecimal:'Num .',NumEnter:'Num Enter'};
+const nm = id => tr(NAME[id]) || id;
+function tokenOf(raw) {
+  const s = raw.trim(); if (!s) return null;
+  const u = s.toUpperCase();
+  if (u.length === 1 && /[A-Z0-9]/.test(u)) return u;
+  if (u.startsWith('0X')) { const v = parseInt(u.slice(2), 16); if (v > 0 && v < 255) return BYVK[v] || ('0x' + v.toString(16).toUpperCase().padStart(2, '0')); return null; }
+  return ALIAS[u] || null;
+}
+const iniTok = id => HEXONLY[id] ? '0x' + VK[id].toString(16).toUpperCase().padStart(2, '0') : id;
+const PHYS = {Shift:['LShift','RShift'],Ctrl:['LCtrl','RCtrl'],Alt:['LAlt','RAlt'],Enter:['Enter','NumEnter']};
+const phys = id => PHYS[id] || [id];
+const CODE = {Backquote:'Grave',Minus:'Minus',Equal:'Equals',Backspace:'Backspace',Tab:'Tab',BracketLeft:'LBracket',BracketRight:'RBracket',Backslash:'Backslash',
+  CapsLock:'CapsLock',Semicolon:'Semicolon',Quote:'Quote',Enter:'Enter',NumpadEnter:'Enter',ShiftLeft:'LShift',ShiftRight:'RShift',ControlLeft:'LCtrl',ControlRight:'RCtrl',
+  AltLeft:'LAlt',AltRight:'RAlt',MetaLeft:'LWin',MetaRight:'RWin',ContextMenu:'Apps',Space:'Space',Comma:'Comma',Period:'Period',Slash:'Slash',Escape:'Esc',
+  PrintScreen:'PrtSc',ScrollLock:'ScrLk',Pause:'Pause',Insert:'Insert',Delete:'Delete',Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',
+  ArrowUp:'Up',ArrowDown:'Down',ArrowLeft:'Left',ArrowRight:'Right',NumLock:'NumLock',NumpadDivide:'NumDiv',NumpadMultiply:'NumMul',NumpadSubtract:'NumSub',
+  NumpadAdd:'NumAdd',NumpadDecimal:'NumDecimal'};
+function codeToId(code) {
+  if (CODE[code]) return CODE[code];
+  let m = code.match(/^Key([A-Z])$/); if (m) return m[1];
+  m = code.match(/^Digit(\d)$/); if (m) return m[1];
+  m = code.match(/^Numpad(\d)$/); if (m) return 'Num' + m[1];
+  m = code.match(/^F(\d{1,2})$/); if (m && +m[1] <= 12) return 'F' + m[1];
+  return null;
+}
+const ICONS = window.EMBED_ICONS || null;
+const iconURL = id => ICONS ? ICONS[id] : 'icons/' + id + '.png';
+const hasIcon = id => /^[A-Z0-9]$/.test(id) || id in VK || id === 'NumEnter';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const keyImg = (id, h) => hasIcon(id) ? `<img src="${esc(iconURL(id))}" alt="${esc(nm(id))}" title="${esc(nm(id))}"${h ? ` style="height:${h}px"` : ''}>` : `<span class="raw">${esc(id)}</span>`;
+
+// ---------- modes, pad roles ----------
+const MODES = [['foot',['Пешком','On foot'],['Базовый слой: то, что не перебито в другом режиме, работает как здесь.','The base layer: whatever another mode doesn’t override works as here.']],
+  ['aim',['Прицел','Aiming'],['Пока зажата кнопка прицела. Остальное как пешком.','While the aim button is held. Everything else as on foot.']],
+  ['car',['Машина','Car'],['Машины, грузовики, спецтехника за рулём. F8 переключает автоцентр камеры.','Cars, trucks and machinery at the wheel. F8 toggles camera auto-center.']],
+  ['bike',['Мото и вело','Bikes'],['Мотоциклы, мопеды, велосипеды. Чего здесь нет, работает как в машине.','Motorbikes, mopeds, bicycles. Anything not listed works as in a car.']],
+  ['boat',['Лодка','Boat'],['За штурвалом лодки.','At the helm of a boat.']],
+  ['air',['Авиация','Aircraft'],['Вертолёты и самолёты в кресле пилота.','Helicopters and planes, in the pilot seat.']],
+  ['mini',['Мини-игры','Minigames'],['Взлом, отмычки, рыбалка, бильярд, дрель сейфа.','Hacking, lockpicking, fishing, pool, the safe drill.']],
+  ['menu',['Меню и телефон','Menus & phone'],['Пауза, настройки, карта, магазины, телефон.','Pause, settings, map, shops, the phone.']]];
+const mn = m => tr(MODES.find(x => x[0] === m)[1]);
+// mode pictograms (24×24, stroked)
+const ICO = {
+  foot:'<circle cx="13" cy="4.5" r="2"/><path d="M12.5 7.5 10.5 13l3 3-.5 5.5M10.5 13l-2 4-2.5 2.5M8 10.5l3.5-2 3 3 2.5.5"/>',
+  aim:'<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r=".6"/>',
+  car:'<path d="M3 16.5v-3.8c0-.5.3-.9.7-1l1.8-.6L8 7.5h7.5l3 3.8 1.8.5c.4.1.7.5.7 1v3.7"/><path d="M9 16.5h6M3 16.5h1.5M19.5 16.5H21"/><circle cx="7" cy="16.5" r="2.2"/><circle cx="17" cy="16.5" r="2.2"/><path d="M9.5 11h7"/>',
+  bike:'<circle cx="5.5" cy="16" r="3.5"/><circle cx="18.5" cy="16" r="3.5"/><path d="M5.5 16 9 10.5h5.5L18.5 16M14.5 10.5 16 7h2.5M7.5 9h3.5"/>',
+  boat:'<path d="M3 13.5h18l-2.5 4.5h-13z"/><path d="M7 13.5V9h5.5l3 4.5M10 9V5.5"/><path d="M2 21c1.7 0 1.7-1 3.3-1s1.7 1 3.4 1 1.6-1 3.3-1 1.7 1 3.3 1 1.7-1 3.4-1 1.6 1 3.3 1"/>',
+  air:'<path d="M12 2.5c.9 0 1.5.8 1.5 1.8V9l7.5 4.5v2L13.5 13v4.5l2.5 2v1.8L12 20l-4 1.3v-1.8l2.5-2V13L3 15.5v-2L10.5 9V4.3c0-1 .6-1.8 1.5-1.8z"/>',
+  mini:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3M12 15v2.5"/>',
+  menu:'<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
+  pad:'<path d="M7 8h10a4.5 4.5 0 0 1 4.4 5.4l-.9 4.4a2.3 2.3 0 0 1-4 .9L14.8 16H9.2l-1.7 2.7a2.3 2.3 0 0 1-4-.9l-.9-4.4A4.5 4.5 0 0 1 7 8z"/><path d="M8 10.5v3M6.5 12h3"/><circle cx="15.5" cy="11" r=".6"/><circle cx="17.5" cy="13" r=".6"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/><circle cx="12" cy="12" r="6.5"/>',
+  list:'<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".8"/><circle cx="4" cy="12" r=".8"/><circle cx="4" cy="18" r=".8"/>',
+  mouse:'<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v6"/>'};
+const svg = id => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICO[id]}</svg>`;
+const VEH = ['car','bike','boat'];
+// Roles in our layout (A jump, B crouch, X reload, LS sprint). "std" swaps those four on foot.
+const PAD_OURS = {
+  A:{foot:['Прыжок, залезть','Jump, climb'],aim:['Прыжок','Jump'],bike:['Прыжок, банни-хоп','Jump, bunny hop'],boat:['Прыжок с лодки','Jump off the boat'],mini:['Кнопка A','A button'],menu:['Выбрать','Select']},
+  B:{foot:['Присесть, назад','Crouch, back'],aim:['Присесть','Crouch'],mini:['Отмена (B)','Cancel (B)'],menu:['Назад','Back']},
+  X:{foot:['Перезарядка','Reload'],aim:['Перезарядка','Reload'],car:['Удар из машины, перезарядка','Hit from the car, reload'],menu:['Опция, метка на карте','Option, map marker']},
+  Y:{foot:['Сесть в транспорт','Enter vehicle'],car:['Выйти','Exit'],bike:['Слезть','Get off'],boat:['Выйти','Exit'],air:['Выйти, прыгнуть','Exit, bail out'],menu:['Доп. опция','Extra option']},
+  LB:{foot:['Колесо оружия (держать)','Weapon wheel (hold)'],car:['Колесо оружия (держать)','Weapon wheel (hold)'],menu:['Вкладка влево','Tab left']},
+  RB:{foot:['Укрытие','Cover'],aim:['Укрытие','Cover'],car:['Огонь (RB)','Fire (RB)'],menu:['Вкладка вправо','Tab right']},
+  LS:{foot:['Бег (тап)','Sprint (tap)'],aim:['Задержать дыхание','Hold breath'],car:['Гудок','Horn'],bike:['Гудок, буст','Horn, boost'],boat:['Гудок','Horn'],mini:['Клик левого стика','Left stick click']},
+  RS:{foot:['Оглянуться','Look behind'],aim:['Зум прицела','Scope zoom'],car:['Оглянуться','Look behind'],bike:['Оглянуться','Look behind'],boat:['Оглянуться','Look behind'],air:['Оглянуться','Look behind'],mini:['Клик правого стика','Right stick click']},
+  Menu:{foot:['Пауза','Pause'],aim:['Пауза','Pause'],car:['Пауза','Pause'],bike:['Пауза','Pause'],boat:['Пауза','Pause'],air:['Пауза','Pause'],menu:['Пауза, назад','Pause, back']},
+  View:{foot:['Карта','Map'],car:['Карта','Map'],bike:['Карта','Map'],boat:['Карта','Map'],air:['Карта','Map'],menu:['Закрыть карту','Close map']},
+  DpadUp:{foot:['Телефон','Phone'],car:['Схватить человека (держать)','Grab a person (hold)'],menu:['Вверх','Up']},
+  DpadDown:{foot:['Радар, быстрая навигация','Radar, quick navigation'],car:['Радар','Radar'],bike:['Радар','Radar'],boat:['Радар','Radar'],air:['Радар','Radar'],menu:['Вниз','Down']},
+  DpadLeft:{foot:['Радио в наушниках (держать)','Headphone radio (hold)'],car:['Меню машины, радио','Vehicle menu, radio'],bike:['Меню, радио','Menu, radio'],boat:['Меню, радио','Menu, radio'],menu:['Влево','Left']},
+  DpadRight:{foot:['Взаимодействие, подобрать','Interact, pick up'],menu:['Вправо','Right']},
+  RT:{foot:['Атака, удар','Attack, melee'],aim:['Огонь','Fire'],car:['Стрельба из машины','Drive-by fire'],bike:['Стрельба','Fire'],boat:['Огонь','Fire'],mini:['Правый курок (RT)','Right trigger (RT)']},
+  LT:{foot:['Прицел (держать)','Aim (hold)'],aim:['Прицел','Aim'],car:['Прицел','Aim'],bike:['Прицел','Aim'],boat:['Прицел','Aim'],mini:['Левый курок (LT)','Left trigger (LT)']},
+  MoveUp:{foot:['Вперёд','Forward'],aim:['Вперёд','Forward'],car:['Газ','Gas'],bike:['Газ, педали','Gas, pedal'],boat:['Газ','Throttle'],air:['Левый стик ↑','Left stick ↑'],mini:['Левый стик ↑','Left stick ↑'],menu:['Вверх','Up']},
+  MoveDown:{foot:['Назад','Back'],aim:['Назад','Back'],car:['Тормоз, задний ход','Brake, reverse'],bike:['Тормоз','Brake'],boat:['Задний ход','Reverse'],air:['Левый стик ↓','Left stick ↓'],mini:['Левый стик ↓','Left stick ↓'],menu:['Вниз','Down']},
+  MoveLeft:{foot:['Влево','Left'],aim:['Влево','Left'],car:['Руль влево','Steer left'],bike:['Руль влево','Steer left'],boat:['Влево','Left'],air:['Левый стик ←','Left stick ←'],mini:['Левый стик ←','Left stick ←'],menu:['Влево','Left']},
+  MoveRight:{foot:['Вправо','Right'],aim:['Вправо','Right'],car:['Руль вправо','Steer right'],bike:['Руль вправо','Steer right'],boat:['Вправо','Right'],air:['Левый стик →','Left stick →'],mini:['Левый стик →','Left stick →'],menu:['Вправо','Right']},
+  LookUp:{foot:['Камера ↑','Camera ↑'],car:['Камера ↑','Camera ↑'],mini:['Правый стик ↑','Right stick ↑'],menu:['Правый стик ↑','Right stick ↑']},
+  LookDown:{foot:['Камера ↓','Camera ↓'],car:['Камера ↓','Camera ↓'],mini:['Правый стик ↓','Right stick ↓'],menu:['Правый стик ↓','Right stick ↓']},
+  LookLeft:{foot:['Камера ←','Camera ←'],car:['Камера ←','Camera ←'],mini:['Правый стик ←','Right stick ←'],menu:['Правый стик ←','Right stick ←']},
+  LookRight:{foot:['Камера →','Camera →'],car:['Камера →','Camera →'],mini:['Правый стик →','Right stick →'],menu:['Правый стик →','Right stick →']}};
+const SWAP = {A:'LS',B:'X',X:'A',LS:'B'};
+// 0.7.7 pilot seat: with both pitch keys set, W/S (MoveUp/MoveDown) become throttle; otherwise they pitch.
+const pitchOwn = () => P077 && (S.b.AircraftPitchForward || []).length > 0 && (S.b.AircraftPitchBack || []).length > 0;
+function airPad077(k) {
+  const own = pitchOwn();
+  if (k === 'MoveUp') return own ? ((S.b.AircraftAccelerate || []).length ? '' : L('Газ, набор высоты (RT)', 'Throttle, climb (RT)')) : L('Левый стик ↑', 'Left stick ↑');
+  if (k === 'MoveDown') return own ? ((S.b.AircraftDecelerate || []).length ? '' : L('Сброс газа, снижение (LT)', 'Slow down, descend (LT)')) : L('Левый стик ↓', 'Left stick ↓');
+  if (k === 'RT') return L('Газ, набор высоты (RT)', 'Throttle, climb (RT)');
+  if (k === 'LT') return L('Сброс газа, снижение (LT)', 'Slow down, descend (LT)');
+  return null;
+}
+function padRole(k, m) {
+  if (P077 && m === 'air') { const r = airPad077(k); if (r !== null) return r; }
+  if (S.layout === 'std' && SWAP[k] && (m === 'foot' || m === 'aim')) return tr(PAD_OURS[SWAP[k]][m]) || '';
+  return tr((PAD_OURS[k] || {})[m]) || '';
+}
+
+// ---------- actions ----------
+// k: ini key; n: name; pad: what it presses; max: keys the game reads; r: roles per mode (dedicated rows win over pad rows); tag: ours/fix
+const NAT = ['нативно','native'];
+const A = [
+  {k:'MoveUp',n:['Вперёд / газ','Forward / gas'],pad:'LS ↑',max:9,d:['Пешком вперёд, за рулём газ (если KeyboardDriving = 1), в меню вверх.','Forward on foot, gas at the wheel (with KeyboardDriving = 1), up in menus.']},
+  {k:'MoveDown',n:['Назад / тормоз','Back / brake'],pad:'LS ↓',max:9,d:['Пешком назад, за рулём тормоз и задний ход.','Back on foot, brake and reverse at the wheel.']},
+  {k:'MoveLeft',n:['Влево / руль влево','Left / steer left'],pad:'LS ←',max:9,d:['Левый стик влево.','Left stick left.']},
+  {k:'MoveRight',n:['Вправо / руль вправо','Right / steer right'],pad:'LS →',max:9,d:['Левый стик вправо.','Left stick right.']},
+  {k:'Sprint',n:['Авто-бег (необязательно)','Auto-sprint (optional)'],pad:'A / LS',max:9,r:{foot:['Авто-бег','Auto-sprint']},d:['Отдельная клавиша бега, пока идёшь. Как именно бежит, задаёт SprintMode. По умолчанию не назначена.','A separate sprint key while moving. SprintMode sets how it sprints. Unbound by default.']},
+  {k:'RT',n:['Атака / огонь','Attack / fire'],pad:'RT',max:9,d:['Правый курок. Зажатый O даёт половину курка, 9 и 0 в верхнем ряду меняют силу.','Right trigger. Hold O for half trigger; 9 and 0 on the top row change the strength.']},
+  {k:'LT',n:['Прицел','Aim'],pad:'LT',max:9,d:['Левый курок. Зажатый U даёт половину курка, 7 и 8 меняют силу.','Left trigger. Hold U for half trigger; 7 and 8 change the strength.']},
+  {k:'QuickThrow',n:['Быстрый бросок / подрыв','Quick throw / detonate'],pad:NAT,max:1,r:{foot:['Быстрый бросок, подрыв','Quick throw, detonate'],aim:['Быстрый бросок','Quick throw']},d:['Нативное действие ПК: бросок в прицеле и подрыв взрывчатки (нужно NativeActions = 1).','Native PC action: throw while aiming and detonate explosives (needs NativeActions = 1).']},
+  {k:'SwitchShoulder',n:['Сменить плечо','Switch shoulder'],pad:NAT,max:2,tag:'fix',r:{aim:['Сменить плечо','Switch shoulder'],foot:['Сменить плечо','Switch shoulder']},d:['Смена плеча камеры в прицеле без прыжка. Можно две клавиши, например LAlt и Mouse5.','Swaps the camera shoulder while aiming, without jumping. Two keys allowed, e.g. LAlt and Mouse5.']},
+  {k:'Focus',n:['Фокус','Focus'],pad:'LS+RS',max:9,r:{foot:['Фокус','Focus'],aim:['Фокус','Focus']},d:['Нажимает оба стика сразу одной клавишей.','Clicks both sticks at once with one key.']},
+  {k:'Dive',n:['Нырнуть','Dive'],pad:NAT,max:1,ctx:1,r:{foot:['В воде: нырнуть','In water: dive']},d:['Нативная клавиша нырка, работает только в воде.','Native dive key, only works in water.']},
+  {k:'SoftTriggers',n:['Плавные курки (вкл/выкл)','Soft triggers (toggle)'],pad:['LT/RT плавно','LT/RT soft'],max:1,tag:'ours',r:{foot:['Плавные курки вкл/выкл','Soft triggers on/off'],mini:['Плавные курки вкл/выкл','Soft triggers on/off']},d:['ЛКМ/ПКМ нажимают курки плавно. У дрели сейфа включаются сами, там эта клавиша их выключает.','LMB/RMB press the triggers gradually. At the safe drill they turn on by themselves, and this key turns them off.']},
+  {k:'Handbrake',n:['Ручник','Handbrake'],pad:'A',max:1,r:{car:['Ручник','Handbrake'],bike:['Ручник','Handbrake']},d:['Ручник на земле при KeyboardDriving = 1. На лодке клавиша остаётся прыжком.','Land handbrake with KeyboardDriving = 1. On a boat the key stays jump.']},
+  {k:'LeanForward',n:['Наклон вперёд','Lean forward'],pad:'LS ↑',max:9,tag:'ours',lean:1,d:['За рулём наклон вперёд. В машинах и лодках только при LeanCars = 1, на двухколёсных всегда.','Lean forward while driving. In cars and boats only with LeanCars = 1, on two-wheelers always.']},
+  {k:'LeanBack',n:['Наклон назад','Lean back'],pad:'LS ↓',max:9,tag:'ours',lean:1,d:['Наклон назад. Можно назначить одну сторону (RCtrl), чтобы другая (LCtrl) осталась своей кнопкой.','Lean back. Bind one side (RCtrl) to keep the other (LCtrl) on its own button.']},
+  {k:'BikeBoost',n:['Буст / нитро мотоцикла','Motorbike boost / nitro'],pad:'LS',max:1,tag:'ours',r:{bike:['Буст, нитро (мотоцикл)','Boost, nitro (motorbike)']},d:['На мотоцикле и мопеде (не на велосипеде) жмёт LS вместо того, что клавиша делает за рулём.','On a motorbike or moped (not a bicycle) presses LS instead of the key’s driving role.']},
+  {k:'VehicleMenu',n:['Меню машины и радио','Vehicle & radio menu'],pad:'D-Pad ←',max:1,tag:'ours',r:{car:['Меню машины и радио (держать)','Vehicle & radio menu (hold)'],bike:['Меню и радио (держать)','Menu & radio (hold)'],boat:['Меню и радио (держать)','Menu & radio (hold)']},d:['Держать за рулём: меню машины (режим, машина, радио), W/S выбирают. Пешком ничего не делает.','Hold while driving: the vehicle menu (mode, car, radio), W/S choose. Does nothing on foot.']},
+  {k:'CinematicCamera',n:['Кинокамера','Cinematic camera'],pad:'D-Pad ↓ + Menu',max:1,tag:'ours',r:{car:['Кинокамера','Cinematic camera'],bike:['Кинокамера','Cinematic camera'],boat:['Кинокамера','Cinematic camera'],air:['Кинокамера','Cinematic camera']},d:['В любом транспорте включает кинокамеру. Пешком ничего не делает.','Toggles the cinematic camera in any vehicle. Does nothing on foot.']},
+  {k:'Headlights',n:['Фары','Headlights'],pad:NAT,max:1,r:{car:['Фары','Headlights'],bike:['Фары','Headlights'],boat:['Фары','Lights']},d:['Нативное включение фар без пригибания (нужно NativeActions = 1).','Native headlights toggle without ducking (needs NativeActions = 1).']},
+  {k:'Horn',n:['Гудок','Horn'],pad:'LS',max:1,r:{car:['Гудок','Horn'],bike:['Гудок','Horn'],boat:['Гудок','Horn']},d:['Гудок за рулём. Ctrl и Shift по умолчанию заняты наклоном.','Horn while driving. Ctrl and Shift are taken by leaning by default.']},
+  {k:'VehicleAim',n:['Прицел из машины','Drive-by aim'],pad:NAT,max:1,r:{car:['Прицел без торможения','Aim without braking'],boat:['Прицел','Aim']},d:['Нативный прицел из машины и лодки без тормоза и без колеса оружия.','Native car and boat drive-by aim, without braking or opening the weapon wheel.']},
+  {k:'AircraftPitchForward',n:['Нос вниз','Nose down'],pad:'LS ↑',max:9,r:{air:['Нос вниз','Nose down']},d:P077 ? ['Тангаж вперёд. Работает, только если заданы обе клавиши тангажа: тогда «Вперёд» и «Назад» дают газ. Очисти любую (none), и W/S снова наклоняют нос.','Pitch forward. Only works with both pitch keys set: then Forward and Back give throttle. Clear either (none) and W/S pitch again.'] : ['Тангаж вперёд в кресле пилота.','Pitch forward in the pilot seat.']},
+  {k:'AircraftPitchBack',n:['Нос вверх','Nose up'],pad:'LS ↓',max:9,r:{air:['Нос вверх','Nose up']},d:P077 ? ['Тангаж назад. Как и «Нос вниз», работает только в паре.','Pitch back. Like “Nose down”, it only works as a pair.'] : ['Тангаж назад.','Pitch back.']},
+  {k:'AircraftRollLeft',v:'080',n:['Крен влево','Roll left'],pad:'LS ←',max:9,r:{air:['Крен влево','Roll left']},d:['Крен влево.','Bank left.']},
+  {k:'AircraftRollRight',v:'080',n:['Крен вправо','Roll right'],pad:'LS →',max:9,r:{air:['Крен вправо','Roll right']},d:['Крен вправо.','Bank right.']},
+  {k:'AircraftYawLeft',n:['Рыскание влево','Yaw left'],pad:'LB',max:1,r:{air:['Рыскание влево','Yaw left']},d:['Поворот носа влево (руль направления).','Turn the nose left (rudder).']},
+  {k:'AircraftYawRight',n:['Рыскание вправо','Yaw right'],pad:'RB',max:1,r:{air:['Рыскание вправо','Yaw right']},d:['Поворот носа вправо.','Turn the nose right.']},
+  {k:'AircraftThrottleUp',v:'080',n:['Газ / вверх','Throttle up / climb'],pad:'RT',max:9,r:{air:['Газ, набор высоты','Throttle, climb']},d:['Прибавить газ или набрать высоту.','Speed up or climb.']},
+  {k:'AircraftThrottleDown',v:'080',n:['Сброс газа / вниз','Throttle down / descend'],pad:'LT',max:9,r:{air:['Сброс газа, снижение','Slow down, descend']},d:['Сбросить газ или снизиться.','Slow down or descend.']},
+  {k:'AircraftFire',v:'080',n:['Огонь','Fire'],pad:'RB',max:9,r:{air:['Огонь','Fire']},d:['Оружие самолёта или вертолёта. Если этой строки нет в файле, @@VER@@ ставит Space и ЛКМ, и в кабине Space стреляет, а не жмёт A.','The aircraft’s weapon. If the file has no such row, @@VER@@ uses Space and LMB, so in the cockpit Space fires instead of pressing A.']},
+  {k:'AircraftAccelerate',v:'077',n:['Газ / вверх','Throttle up / climb'],pad:'RT',max:9,r:{air:['Газ, набор высоты','Throttle, climb']},d:['Прибавить газ или набрать высоту в кресле пилота. Если не задано и тангаж на своих клавишах, газ даёт «Вперёд».','Speed up or climb in the pilot seat. If unset and pitch has its own keys, the Forward key gives throttle.']},
+  {k:'AircraftDecelerate',v:'077',n:['Сброс газа / вниз','Throttle down / descend'],pad:'LT',max:9,r:{air:['Сброс газа, снижение','Slow down, descend']},d:['Сбросить газ или снизиться. Если не задано и тангаж на своих клавишах, это делает «Назад».','Slow down or descend. If unset and pitch has its own keys, the Back key does it.']},
+  {k:'AircraftGear',n:['Шасси','Landing gear'],pad:'LS',max:1,r:{air:['Шасси','Landing gear']},d:['Убрать или выпустить шасси. В кресле пилота важнее быстрого броска.','Raise or lower the landing gear. In the pilot seat it wins over Quick throw.']},
+  {k:'LookUp',n:['Правый стик ↑','Right stick ↑'],pad:'RS ↑',max:9,d:['Правый стик с клавиатуры: для взлома, отмычек, рыбалки.','Keyboard right stick: for hacking, lockpicking, fishing.']},
+  {k:'LookDown',n:['Правый стик ↓','Right stick ↓'],pad:'RS ↓',max:9,d:['Правый стик вниз.','Right stick down.']},
+  {k:'LookLeft',n:['Правый стик ←','Right stick ←'],pad:'RS ←',max:9,d:['Правый стик влево.','Right stick left.']},
+  {k:'LookRight',n:['Правый стик →','Right stick →'],pad:'RS →',max:9,d:['Правый стик вправо.','Right stick right.']},
+  {k:'RightStickMouse',n:['Мышь как правый стик','Mouse as right stick'],pad:['держать','hold'],max:1,r:{foot:['Мышь как стик (держать)','Mouse as stick (hold)'],mini:['Мышь как стик (держать)','Mouse as stick (hold)']},d:['Пока зажата, мышь работает ровным правым стиком на 360° (взлом, отмычки, рыбалка).','While held, the mouse is a steady 360° right stick (hacking, lockpicking, fishing).']},
+  {k:'A',n:['Кнопка A','A button'],pad:'A',max:9,d:''},
+  {k:'B',n:['Кнопка B','B button'],pad:'B',max:9,d:''},
+  {k:'X',n:['Кнопка X','X button'],pad:'X',max:9,d:''},
+  {k:'Y',n:['Кнопка Y','Y button'],pad:'Y',max:9,d:''},
+  {k:'LB',n:['Левый бампер','Left bumper'],pad:'LB',max:9,d:''},
+  {k:'RB',n:['Правый бампер','Right bumper'],pad:'RB',max:9,d:''},
+  {k:'LS',n:['Клик левого стика','Left stick click'],pad:'LS',max:9,d:''},
+  {k:'RS',n:['Клик правого стика','Right stick click'],pad:'RS',max:9,d:''},
+  {k:'Menu',n:['Пауза / меню','Pause / menu'],pad:'Menu',max:9,d:''},
+  {k:'View',n:['Карта','Map'],pad:'View',max:9,d:''},
+  {k:'DpadUp',n:['D-Pad ↑ / телефон','D-Pad ↑ / phone'],pad:'D-Pad ↑',max:9,d:''},
+  {k:'DpadDown',n:['D-Pad ↓ / быстрая навигация','D-Pad ↓ / quick navigation'],pad:'D-Pad ↓',max:9,d:''},
+  {k:'DpadLeft',n:['D-Pad ← / радио','D-Pad ← / radio'],pad:'D-Pad ←',max:9,d:''},
+  {k:'DpadRight',n:['D-Pad → / взаимодействие','D-Pad → / interact'],pad:'D-Pad →',max:9,d:''}];
+for (let i = A.length - 1; i >= 0; i--) if (A[i].v && A[i].v !== PROFILE) A.splice(i, 1);
+const AK = Object.fromEntries(A.map(a => [a.k, a]));
+const PADKEYS = new Set(['MoveUp','MoveDown','MoveLeft','MoveRight','RT','LT','A','B','X','Y','LB','RB','LS','RS','Menu','View','DpadUp','DpadDown','DpadLeft','DpadRight','LookUp','LookDown','LookLeft','LookRight']);
+function roles(a) {
+  if (PADKEYS.has(a.k)) { const o = {}; for (const [m] of MODES) { const r = padRole(a.k, m); if (r) o[m] = r; } return o; }
+  if (a.lean) {
+    const f = tr(a.n);
+    const o = {bike: f}; if (S.set.LeanCars !== '0') { o.car = f; o.boat = f; } return o;
+  }
+  if (P077 && (a.k === 'AircraftPitchForward' || a.k === 'AircraftPitchBack') && !pitchOwn()) return {};
+  return Object.fromEntries(Object.entries(a.r || {}).map(([m, v]) => [m, tr(v)]));
+}
+const ALIASES = {BikeLeanForward:'LeanForward',bike_lean_forward:'LeanForward',lean_forward:'LeanForward',BikeLeanBack:'LeanBack',bike_lean_back:'LeanBack',lean_back:'LeanBack',
+  aircraft_yaw_left:'AircraftYawLeft',YawLeft:'AircraftYawLeft',aircraft_yaw_right:'AircraftYawRight',YawRight:'AircraftYawRight',aircraft_gear:'AircraftGear',LandingGear:'AircraftGear',
+  AircraftAccelerate:'AircraftThrottleUp',AircraftDecelerate:'AircraftThrottleDown',headlights:'Headlights',quick_throw:'QuickThrow',switch_shoulder:'SwitchShoulder',dive:'Dive',
+  vehicle_aim:'VehicleAim',right_stick_mouse:'RightStickMouse',bike_boost:'BikeBoost',soft_triggers:'SoftTriggers',cinematic_camera:'CinematicCamera',vehicle_menu:'VehicleMenu',
+  FollowPadLayout:'AutoPadLayout',auto_pad_layout:'AutoPadLayout',keyboard_driving:'KeyboardDriving',vehicle_auto_center:'VehicleAutoCenter',native_actions:'NativeActions',
+  wheel_weapon_switch:'WheelWeaponSwitch',wheel_zoom:'WheelZoom',phone_wheel:'PhoneWheel',radio_ws:'RadioWS',lean_cars:'LeanCars',soft_triggers_auto:'SoftTriggersAuto',MouseSensitivity:'AimSensitivity'};
+
+if (P077) {
+  delete ALIASES.AircraftAccelerate; delete ALIASES.AircraftDecelerate;
+  Object.assign(ALIASES, {AircraftThrottleUp:'AircraftAccelerate',AircraftThrottleDown:'AircraftDecelerate',aircraft_accelerate:'AircraftAccelerate',aircraft_decelerate:'AircraftDecelerate'});
+}
+
+// ---------- settings ----------
+const F01 = ['1','0'];
+const SET = {
+  Enabled:{n:['Клавиатура и мышь мода','Mod keyboard & mouse'],t:'flag',d:['0 выключает управление мода с клавиатуры и мыши (нужен перезапуск).','0 turns the mod’s keyboard and mouse control off (needs a restart).']},
+  Sensitivity:{n:['Чувствительность мыши как стика','Mouse-as-stick sensitivity'],t:'num',step:0.005,d:['Для мыши в режиме правого стика.','For the mouse acting as the right stick.']},
+  NativeAim:{n:['Нативный обзор мышью','Native mouse look'],t:'flag',d:['0: мышь только как правый стик. Меняется после перезапуска.','0: the mouse is only a right stick. Applies after a restart.']},
+  AimSensitivity:{n:['Чувствительность обзора','Look sensitivity'],t:'num',step:0.0001,d:['Радиан на шаг мыши. В игре меняется клавишами [ и ].','Radians per mouse step. In game, [ and ] change it.']},
+  InvertY:{n:['Инверсия по вертикали','Invert Y'],t:'flag',d:''},
+  MenuMouse:{n:['Мышь в меню и на карте','Mouse in menus and map'],t:'flag',d:['0: в меню мышь работает как на геймпаде. Меняется после перезапуска.','0: in menus the mouse works like a pad. Applies after a restart.']},
+  Prompts:{n:['Иконки подсказок','Prompt icons'],t:'sel',o:['auto','keys','xbox','playstation'],d:['keys: клавиши как в bindings.ini, xbox: кнопки Xbox, playstation: значки DualSense.','keys: key caps from bindings.ini, xbox: Xbox buttons, playstation: DualSense symbols.']},
+  KeyboardDriving:{n:['Вождение с клавиатуры','Keyboard driving'],t:'flag',d:['W/S газ и тормоз, ручник отдельной клавишей.','W/S gas and brake, handbrake on its own key.']},
+  VehicleAutoCenter:{n:['Автоцентр камеры в машине','Vehicle camera auto-center'],t:'sel',o:['auto','off','on'],d:['В игре переключается F8.','F8 toggles it in game.']},
+  NativeActions:{n:['Нативные действия ПК','Native PC actions'],t:'flag',d:['Фары, бросок, смена плеча, нырок, прицел из машины.','Headlights, throw, shoulder swap, dive, drive-by aim.']},
+  WheelWeaponSwitch:{n:['Колесо меняет оружие','Wheel switches weapons'],t:'flag',d:''},
+  WheelZoom:{n:['Колесо в прицеле = зум','Wheel zooms while aiming'],t:'flag',tag:'ours',d:['В прицеле пешком колесо жмёт D-Pad ↑/↓ (зум) вместо смены оружия.','While aiming on foot the wheel presses D-Pad ↑/↓ (zoom) instead of switching weapons.']},
+  PhoneWheel:{n:['Колесо листает телефон','Wheel scrolls the phone'],t:'flag',tag:'ours',d:['На главном экране влево-вправо, в приложениях вверх-вниз.','Left/right on the home screen, up/down in apps.']},
+  RadioWS:{n:['W/S в меню машины и радио','W/S in the vehicle & radio menu'],t:'flag',tag:'ours',d:['Пока держишь меню машины, W/S выбирают пункт, а не газ и тормоз.','While the vehicle menu is held, W/S pick an item instead of gas and brake.']},
+  LeanCars:{n:['Наклон и в машинах','Lean in cars too'],t:'flag',tag:'ours',d:['0: Shift/Ctrl наклоняют только двухколёсный транспорт, в машине и лодке они остаются своими кнопками (Shift = гудок).','0: Shift/Ctrl lean only on two-wheelers; in cars and boats they keep their buttons (Shift = horn).']},
+  SoftTriggersAuto:{n:['Плавные курки у дрели сами','Soft triggers at the drill'],t:'flag',tag:'ours',d:['У дрели сейфа курки сами становятся плавными, в спортзале остаются обычными.','At the safe drill the triggers turn soft by themselves; at the gym they stay normal.']},
+  AutoPadLayout:{n:['Следовать раскладке игры','Follow the game’s pad layout'],t:'flag',tag:'fix',d:['0: клавиши жмут кнопки как написано (как до 0.6.3), а в сюжетных сценах сами следуют временной раскладке. Старое имя FollowPadLayout тоже читается.','0: keys press the buttons as written (as before 0.6.3), and follow the temporary layout in scripted scenes by themselves. The old name FollowPadLayout is read too.']},
+  SprintMode:{n:['Как бежит авто-бег','Auto-sprint style'],t:'sel',o:['tap','holda','click','hold'],d:['tap: A часто, holda: A зажата, click: клик левого стика, hold: левый стик зажат.','tap: tap A, holda: hold A, click: left stick click, hold: hold the left stick.']}};
+
+// ---------- sections ----------
+const SECS = [
+  {id:'foot',t:['Пешком','On foot'],p:['Базовый слой. Клавиши движения общие для всех режимов.','The base layer. Movement keys are shared by every mode.'],subs:[
+    [['Движение','Movement'],['MoveUp','MoveDown','MoveLeft','MoveRight','Sprint','$SprintMode']],
+    [['Бой и прицел','Combat & aiming'],['RT','LT','QuickThrow','SwitchShoulder','Focus']],
+    [['Прочее','Other'],['Dive','SoftTriggers']]]},
+  {id:'car',t:['Наземная техника','Ground vehicles'],p:['Машины, грузовики, спецтехника. Строки с пометкой «общая» те же, что в других секциях: меняются сразу везде.','Cars, trucks, machinery. Rows marked “shared” are the same as in other sections: a change applies everywhere.'],subs:[
+    [['Вождение','Driving'],['MoveUp','MoveDown','MoveLeft','MoveRight','Handbrake','$KeyboardDriving']],
+    [['Наклон','Lean'],['LeanForward','LeanBack','$LeanCars']],
+    [['Радио и меню машины','Radio & vehicle menu'],['VehicleMenu','DpadLeft','$RadioWS']],
+    [['Камера','Camera'],['CinematicCamera','RS','$VehicleAutoCenter']],
+    [['Прочее','Other'],['Headlights','Horn','VehicleAim','Y']]]},
+  {id:'bike',t:['Двухколёсная','Two-wheelers'],p:['Мотоциклы, мопеды, велосипеды. Всё, чего здесь нет, работает как в наземной технике.','Motorbikes, mopeds, bicycles. Anything not here works as in ground vehicles.'],subs:[
+    [['Наклон и буст','Lean & boost'],['LeanForward','LeanBack','BikeBoost']],
+    [['Вождение','Driving'],['MoveUp','MoveDown','Handbrake']]]},
+  {id:'boat',t:['Лодки','Boats'],p:['За штурвалом. Ручник на лодке не работает, клавиша остаётся прыжком.','At the helm. There is no handbrake on a boat; the key stays jump.'],subs:[
+    [['Управление','Steering'],['MoveUp','MoveDown','MoveLeft','MoveRight']],
+    [['Прочее','Other'],['Horn','Headlights','VehicleMenu','CinematicCamera']]]},
+  {id:'air',t:['Воздушная','Aircraft'],p:['Вертолёты и самолёты в кресле пилота. Эти строки работают только в воздухе и там важнее обычных кнопок.','Helicopters and planes in the pilot seat. These rows only work while flying, and there they win over the usual buttons.'],subs:[
+    [['Полёт','Flight'],['AircraftPitchForward','AircraftPitchBack','AircraftRollLeft','AircraftRollRight','AircraftYawLeft','AircraftYawRight']],
+    [['Газ','Throttle'],['AircraftThrottleUp','AircraftThrottleDown','AircraftAccelerate','AircraftDecelerate']],
+    [['Оружие и шасси','Weapons & gear'],['AircraftFire','AircraftGear']],
+    [['Камера','Camera'],['CinematicCamera','RS']]]},
+  {id:'mini',t:['Мини-игры','Minigames'],p:['Взлом, отмычки, рыбалка, бильярд, дрель сейфа.','Hacking, lockpicking, fishing, pool, the safe drill.'],subs:[
+    [['Правый стик','Right stick'],['LookUp','LookDown','LookLeft','LookRight','RightStickMouse']],
+    [['Курки','Triggers'],['SoftTriggers','$SoftTriggersAuto']]]},
+  {id:'common',t:['Общее: кнопки геймпада','Shared: pad buttons'],p:['Каждая строка жмёт кнопку геймпада. Что она делает, зависит от режима и раскладки в игре; где режим перебивает её своей клавишей, это написано под строкой.','Each row presses a pad button. What it does depends on the mode and the in-game layout; where a mode overrides it with its own key, that is noted under the row.'],subs:[
+    [['Кнопки','Buttons'],['A','B','X','Y','LB','RB','LS','RS']],
+    [['Меню, карта, телефон','Menu, map, phone'],['Menu','View','DpadUp','DpadDown','DpadLeft','DpadRight']]]},
+  {id:'wheel',t:['Колесо мыши и телефон','Mouse wheel & phone'],p:['Что делает колесо, если на него не назначено действие.','What the wheel does when no action is bound to it.'],subs:[
+    [['Колесо','Wheel'],['$WheelWeaponSwitch','$WheelZoom','$PhoneWheel']]]},
+  {id:'settings',t:['Настройки','Settings'],p:['Мышь, подсказки и режим раскладки.','Mouse, prompts and layout mode.'],subs:[
+    [['Мышь','Mouse'],['$NativeAim','$AimSensitivity','$Sensitivity','$InvertY','$MenuMouse']],
+    [['Режим','Mode'],['$Enabled','$Prompts','$NativeActions','$AutoPadLayout']]]}];
+// list sections shown for each keyboard mode
+const MODE_SECS = {foot:['foot'], aim:['foot'], car:['car'], bike:['bike'], boat:['boat'], air:['air'], mini:['mini'], menu:['wheel']};
+const SEC_ICO = {foot:'foot', car:'car', bike:'bike', boat:'boat', air:'air', mini:'mini', common:'pad', wheel:'mouse', settings:'gear', more:'pad'};
+for (const sec of SECS) { sec.subs = sec.subs.map(([t, it]) => [t, it.filter(k => k[0] === '$' || AK[k])]).filter(([, it]) => it.length); }
+const HOME = {};
+for (const s of SECS) for (const [, items] of s.subs) for (const it of items) if (!(it in HOME)) HOME[it] = s.id;
+HOME.SoftTriggers = 'foot'; HOME.RightStickMouse = 'mini'; HOME.RS = 'common'; HOME.Y = 'common'; HOME.DpadLeft = 'common';
+const HOT_T = {F5:['Ctrl+F5: режим «пешком»','Ctrl+F5: on-foot mode'],F6:['Захват курсора','Cursor lock'],F7:['Вид от 1-го лица','First person'],F8:['Автоцентр камеры','Camera auto-center'],F9:['Счётчик FPS','FPS counter'],F10:['Настройки мода','Mod settings'],LBracket:['Чувствит. −','Sensitivity −'],RBracket:['Чувствит. +','Sensitivity +']};
+const HOT = new Proxy(HOT_T, {get: (o, k) => tr(o[k])});
+
+// ---------- ini parse / write ----------
+function parseIni(text) {
+  const b = {}, set = {}, extras = [];
+  for (const raw of String(text).replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const line = raw.split('#')[0].trim();
+    if (!line || (line.startsWith('[') && line.endsWith(']'))) continue;
+    const eq = line.indexOf('='); if (eq < 0) { extras.push(raw); continue; }
+    let k = line.slice(0, eq).trim(); const v = line.slice(eq + 1).trim();
+    const lk = k.toLowerCase();
+    const found = A.find(a => a.k.toLowerCase() === lk);
+    const alias = Object.keys(ALIASES).find(x => x.toLowerCase() === lk);
+    const ak = found ? found.k : alias ? ALIASES[alias] : null;
+    const sk = Object.keys(SET).find(x => x.toLowerCase() === k.toLowerCase()) || (ak && SET[ak] ? ak : null);
+    if (sk) { set[sk] = normSet(sk, v); continue; }
+    if (ak && AK[ak]) {
+      if (/^(none|unbound|off|-)?$/i.test(v)) { b[ak] = []; continue; }
+      const toks = v.split(',').map(t => tokenOf(t)).filter(Boolean);
+      b[ak] = [...new Set(toks)]; continue;
+    }
+    extras.push(raw.trim());
+  }
+  return {b, set, extras};
+}
+function normSet(k, v) {
+  const s = SET[k];
+  if (s.t === 'flag') return /^(1|on|true|yes)$/i.test(v) ? '1' : '0';
+  if (s.t === 'sel') { const lv = v.toLowerCase(); return s.o.includes(lv) ? lv : ({tapa:'tap',holdls:'hold',keycaps:'keys',keyboard:'keys',kb:'keys',ps:'playstation',dualsense:'playstation'}[lv] || s.o[0]); }
+  return v;
+}
+const PRE = {};
+function loadPresets() {
+  PRE.def = {name:['Стандарт VODKA @@VER@@','VODKA @@VER@@ standard'], ...parseIni(document.getElementById('ini-def').textContent)};
+  if (HAS_STOCK) PRE.stock = {name:['Сток 0.8.0 (без нашего PR)','Stock 0.8.0 (without our PR)'], ...parseIni(document.getElementById('ini-stock').textContent)};
+  PRE.my = {name:['Custom','Custom'], ...parseIni(document.getElementById('ini-my').textContent)};
+  // what the @@VER@@ game uses for a row the file leaves out
+  PRE.def.set.Enabled = '1';
+  if (HAS_STOCK) {
+    PRE.stock.set.Enabled = '1';
+    // rows the stock branch doesn't have
+    PRE.stock.missing = new Set(A.filter(a => a.tag === 'ours').map(a => a.k).concat(Object.keys(SET).filter(k => SET[k].tag === 'ours')));
+  }
+}
+const effKeys = (p, k) => (p.b[k] !== undefined ? p.b[k] : (p === PRE.stock && p.missing.has(k) ? null : PRE.def.b[k] || []));
+const effSet = (p, k) => (p.set[k] !== undefined ? p.set[k] : (p === PRE.stock && p.missing.has(k) ? null : PRE.def.set[k]));
+const fmtKeys = ks => ks && ks.length ? ks.map(iniTok).join(', ') : 'none';
+
+// ---------- state ----------
+const S = {b:{}, set:{}, ex:{}, extras:'', preset:'my', ref:'def', mode:'foot', view:'mode', layout:'ours', numpad:false, file:null};
+let hist = [], fut = [], cap = null, selKey = null;
+const LS_KEY = 'vodka080-bind-editor-v1';
+function fromPreset(id) {
+  const p = id === 'file' ? S.file : PRE[id];
+  S.b = {}; S.set = {}; S.ex = {};
+  for (const a of A) { const v = p.b[a.k]; S.b[a.k] = v !== undefined ? [...v] : [...(PRE.def.b[a.k] || [])]; if (v !== undefined) S.ex[a.k] = 1; }
+  for (const k of Object.keys(SET)) { const v = p.set[k]; S.set[k] = v !== undefined ? v : PRE.def.set[k] ?? (SET[k].t === 'flag' ? '1' : ''); if (v !== undefined) S.ex['$' + k] = 1; }
+  S.extras = p.extras.join('\n');
+  S.preset = id;
+  if (id === 'my') fillMissing(true);
+  S.layout = (S.b.A || []).includes('Space') ? 'ours' : 'std';
+}
+// rows the file leaves out: write them out with the @@VER@@ standard value
+const dfRow = k => !S.ex[k] && (((PRE.def || {}).b || {})[k] || []).length > 0;
+const missing = () => A.filter(a => dfRow(a.k)).map(a => a.k).concat(Object.keys(SET).filter(k => !S.ex['$' + k] && S.set[k] !== undefined && S.set[k] !== '').map(k => '$' + k));
+function fillMissing(quiet) {
+  const ms = missing(); if (!ms.length) return 0;
+  if (!quiet) push();
+  for (const k of ms) S.ex[k] = 1;
+  return ms.length;
+}
+const snap = () => JSON.stringify({b:S.b, set:S.set, ex:S.ex, extras:S.extras});
+function push() { hist.push(snap()); if (hist.length > 150) hist.shift(); fut = []; }
+function restore(j) { const o = JSON.parse(j); S.b = o.b; S.set = o.set; S.ex = o.ex; S.extras = o.extras; }
+function save() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify({...JSON.parse(snap()), preset:S.preset, ref:S.ref, mode:S.mode, view:S.view, lang:LANG, layout:S.layout, numpad:S.numpad, file:S.file})); } catch (e) {}
+}
+const refP = () => S.ref === 'file' ? S.file : PRE[S.ref];
+const same = (x, y) => JSON.stringify(x || []) === JSON.stringify(y || []);
+const changed = k => { const r = effKeys(refP(), k); return r === null ? (S.b[k] || []).length > 0 : !same(S.b[k], r); };
+const setChanged = k => { const r = effSet(refP(), k); return r === null ? true : String(S.set[k]) !== String(r); };
+
+// ---------- analysis per mode ----------
+function wheelRole(m) {
+  const w = S.set.WheelWeaponSwitch !== '0';
+  if (m === 'foot') return w ? L('Смена оружия','Switch weapon') : '';
+  if (m === 'aim') return S.set.WheelZoom !== '0' ? L('Зум прицела','Scope zoom') : (w ? L('Смена оружия','Switch weapon') : '');
+  if (VEH.includes(m)) return w ? L('Оружие','Weapon') : '';
+  if (m === 'menu') return S.set.PhoneWheel !== '0' ? L('Листать телефон','Scroll the phone') : '';
+  return '';
+}
+// 0.7.7: in the pilot seat Space becomes RB when yaw took RB (RB = Q / E) and Space is only jump (X), or only A while another key keeps A.
+function space077() {
+  const has = (k, t) => (S.b[k] || []).some(x => phys(x).includes(t));
+  const yaw = [(S.b.AircraftYawLeft || [])[0], (S.b.AircraftYawRight || [])[0]].filter(Boolean);
+  const yawPhys = yaw.flatMap(phys);
+  if (!(S.b.RB || []).some(t => yaw.includes(t) || phys(t).some(p => yawPhys.includes(p)))) return false;
+  if (yawPhys.includes('Space')) return false;
+  const BTN = ['A','B','X','Y','LB','RB','LS','RS','Menu','View','DpadUp','DpadDown','DpadLeft','DpadRight'];
+  const onlyOn = b => has(b, 'Space') && !BTN.some(o => o !== b && has(o, 'Space'));
+  const claimed = new Set([...(S.b.AircraftGear || []).flatMap(phys), ...(S.b.AircraftAccelerate || []).flatMap(phys), ...(S.b.AircraftDecelerate || []).flatMap(phys)]);
+  if (pitchOwn()) for (const k of ['MoveUp','MoveDown','AircraftPitchForward','AircraftPitchBack']) for (const t of S.b[k] || []) phys(t).forEach(p => claimed.add(p));
+  if (claimed.has('Space')) return false;
+  const aKept = (S.b.A || []).some(t => t !== 'Space' && !yaw.includes(t) && phys(t).some(p => !claimed.has(p)));
+  return onlyOn('X') || (onlyOn('A') && aKept);
+}
+// map physical key -> [{a, role, tier, ctx}] for mode m, sorted winner first
+function modeMap(m) {
+  const map = {};
+  const add = (p, e) => (map[p] ||= []).push(e);
+  for (const a of A) {
+    const role = roles(a)[m]; if (!role) continue;
+    const tier = PADKEYS.has(a.k) ? 2 : 1;
+    for (const t of S.b[a.k] || []) for (const p of phys(t)) add(p, {a:a.k, role, tier, ctx:!!a.ctx, df:!S.ex[a.k]});
+  }
+  if (P077 && m === 'air' && space077()) add('Space', {a:'', role:L('Огонь, смена персонажа (RB)', 'Fire, switch character (RB)'), tier:1});
+  const wr = wheelRole(m);
+  if (wr) { add('WheelUp', {a:'', role:wr + ' ↑', tier:3}); add('WheelDown', {a:'', role:wr + ' ↓', tier:3}); }
+  for (const p in map) map[p].sort((x, y) => x.tier - y.tier || x.ctx - y.ctx);
+  return map;
+}
+function problems() {
+  // per action: list of warnings
+  const w = {};
+  const note = (k, s) => (w[k] ||= new Set()).add(s);
+  for (const [m] of MODES) {
+    const map = modeMap(m);
+    for (const [p, es] of Object.entries(map)) {
+      const real = es.filter(e => e.a && !e.ctx);
+      const top = real.length ? real[0].tier : 0;
+      const tied = real.filter(e => e.tier === top);
+      const uniq = [...new Set(tied.map(e => e.a))];
+      if (uniq.length > 1) for (const k of uniq) note(k, L(`${nm(p)} в режиме «${mn(m)}» занята ещё и «${uniq.filter(x => x !== k).map(x => tr(AK[x].n)).join('», «')}»`, `${nm(p)} in “${mn(m)}” is also taken by “${uniq.filter(x => x !== k).map(x => tr(AK[x].n)).join('”, “')}”`));
+      if (HOT[p] && m !== 'menu') for (const e of real) note(e.a, L(`${nm(p)} — горячая клавиша мода (${HOT[p]})`, `${nm(p)} is a mod hotkey (${HOT[p]})`));
+    }
+  }
+  for (const a of A) {
+    const ks = S.b[a.k] || [];
+    if (a.max === 1 && ks.length > 1) note(a.k, L('Игра читает здесь только первую клавишу', 'The game reads only the first key here'));
+    if (a.max === 2 && ks.length > 2) note(a.k, L('Игра читает здесь только две клавиши', 'The game reads only two keys here'));
+  }
+  return w;
+}
+function overrides(k) {
+  // where this pad row is beaten by a dedicated row
+  const out = [];
+  for (const [m] of MODES) {
+    const map = modeMap(m);
+    const seen = new Set();
+    for (const t of S.b[k] || []) for (const p of phys(t)) {
+      const es = map[p]; if (!es) continue;
+      const me = es.find(e => e.a === k); if (!me) continue;
+      const win = es[0];
+      if (win.a !== k && win.tier < me.tier && !seen.has(p + win.a)) { seen.add(p + win.a); out.push(`${mn(m)}: ${nm(p)} = ${win.a ? tr(AK[win.a].n) : win.role}`); }
+    }
+  }
+  return out;
+}
+
+// ---------- board ----------
+const MAIN = [
+  [['Esc','Esc',1],['','',1],['F1','F1',1],['F2','F2',1],['F3','F3',1],['F4','F4',1],['','',.5],['F5','F5',1],['F6','F6',1],['F7','F7',1],['F8','F8',1],['','',.5],['F9','F9',1],['F10','F10',1],['F11','F11',1],['F12','F12',1]],
+  'g',
+  [['Grave','`',1],['1','1',1],['2','2',1],['3','3',1],['4','4',1],['5','5',1],['6','6',1],['7','7',1],['8','8',1],['9','9',1],['0','0',1],['Minus','-',1],['Equals','=',1],['Backspace','Backspace',2]],
+  [['Tab','Tab',1.5],['Q','Q',1],['W','W',1],['E','E',1],['R','R',1],['T','T',1],['Y','Y',1],['U','U',1],['I','I',1],['O','O',1],['P','P',1],['LBracket','[',1],['RBracket',']',1],['Backslash','\\',1.5]],
+  [['CapsLock','Caps',1.75],['A','A',1],['S','S',1],['D','D',1],['F','F',1],['G','G',1],['H','H',1],['J','J',1],['K','K',1],['L','L',1],['Semicolon',';',1],['Quote',"'",1],['Enter','Enter',2.25]],
+  [['LShift','Shift',2.25],['Z','Z',1],['X','X',1],['C','C',1],['V','V',1],['B','B',1],['N','N',1],['M','M',1],['Comma',',',1],['Period','.',1],['Slash','/',1],['RShift','Shift',2.75]],
+  [['LCtrl','Ctrl',1.25],['LWin','Win',1.25],['LAlt','Alt',1.25],['Space',['Пробел','Space'],6.25],['RAlt','Alt',1.25],['RWin','Win',1.25],['Apps','Menu',1.25],['RCtrl','Ctrl',1.25]]];
+const NAV = [[['PrtSc','PrtSc',1],['ScrLk','ScrLk',1],['Pause','Pause',1]],'g',[['Insert','Ins',1],['Home','Home',1],['PageUp','PgUp',1]],[['Delete','Del',1],['End','End',1],['PageDown','PgDn',1]],[['','',1]],[['','',1],['Up','↑',1],['','',1]],[['Left','←',1],['Down','↓',1],['Right','→',1]]];
+const PAD = [[['','',1]],'g',[['NumLock','Num',1],['NumDiv','/',1],['NumMul','*',1],['NumSub','-',1]],[['Num7','7',1],['Num8','8',1],['Num9','9',1],['NumAdd','+',1]],[['Num4','4',1],['Num5','5',1],['Num6','6',1],['','',1]],[['Num1','1',1],['Num2','2',1],['Num3','3',1],['NumEnter','Ent',1]],[['Num0','0',2],['NumDecimal','.',1],['','',1]]];
+const MOUSE = [['Mouse1',['ЛКМ','LMB']],['Mouse2',['ПКМ','RMB']],['Mouse3',['Колесо (клик)','Wheel click']],['WheelUp',['Колесо ↑','Wheel ↑']],['WheelDown',['Колесо ↓','Wheel ↓']],['Mouse4','Mouse 4'],['Mouse5','Mouse 5']];
+const blockHTML = rows => `<div class="blk">${rows.map(r => r === 'g' ? '<div class="r g"></div>' : `<div class="r">${r.map(([id, l, w]) => id ? `<button class="k" style="--w:${w}" data-id="${id}"><b>${esc(tr(l))}</b><em></em></button>` : `<span class="k blank" style="--w:${w}"></span>`).join('')}</div>`).join('')}</div>`;
+function buildBoard() {
+  const mouse = `<div class="mouse"><p class="cap">${L('Мышь','Mouse')}</p>${MOUSE.map(([id, l]) => `<button class="k" style="--w:2" data-id="${id}"><b>${esc(tr(l))}</b><em></em></button>`).join('')}<div class="info" id="mmove"></div></div>`;
+  document.getElementById('board').innerHTML = `<div class="kb">${blockHTML(MAIN)}${blockHTML(NAV)}<span id="padwrap">${blockHTML(PAD)}</span></div>${mouse}`;
+}
+function moveRole(m) {
+  const look = L('Обзор','Look');
+  return ({foot:look, aim:L('Прицеливание','Aiming'), car:look, bike:look, boat:look, air:look, mini:L('Правый стик (с зажатым ','Right stick (holding ') + nm((S.b.RightStickMouse || [])[0] || 'Alt') + ')', menu: S.set.MenuMouse !== '0' ? L('Курсор','Cursor') : '—'})[m];
+}
+function renderBoard() {
+  const m = S.mode, map = modeMap(m), probs = new Set();
+  for (const [p, es] of Object.entries(map)) {
+    const real = es.filter(e => e.a && !e.ctx); const top = real.length ? real[0].tier : 0;
+    if (new Set(real.filter(e => e.tier === top).map(e => e.a)).size > 1) probs.add(p);
+  }
+  const chgKeys = new Set();
+  for (const a of A) if (roles(a)[m] && changed(a.k)) for (const t of S.b[a.k] || []) for (const p of phys(t)) chgKeys.add(p);
+  for (const el of document.querySelectorAll('#board .k[data-id]')) {
+    const id = el.dataset.id, es = map[id], em = el.querySelector('em');
+    el.className = 'k';
+    let label = '', tip = nm(id), dnote = '';
+    if (es && es.length) {
+      const real = es.filter(e => !e.ctx || es.length === 1);
+      label = (real[0] || es[0]).role;
+      const extra = es.filter(e => e !== (real[0] || es[0]));
+      if (extra.length) dnote += '\n' + extra.map(e => (e.ctx ? '' : L('перебито: ','overridden: ')) + e.role).join('\n');
+      el.classList.add(probs.has(id) ? 'bad' : chgKeys.has(id) ? 'chg' : 'on');
+      const win = real[0] || es[0];
+      if (win.df) { el.classList.add('dflt'); dnote = '\n' + L(`(строки ${win.a} нет в файле, это значение @@VER@@ по умолчанию)`, `(no ${win.a} row in the file: this is the @@VER@@ default)`) + dnote; }
+      if (HOT[id] && m !== 'menu' && es.some(e => e.a)) el.className = 'k bad';
+    } else if (HOT[id]) { label = HOT[id]; el.classList.add('hot'); }
+    if (id === selKey) el.classList.add('sel');
+    em.textContent = label; el.title = tip + (label ? ': ' + label : '') + dnote;
+  }
+  document.getElementById('mmove').textContent = L('Движение мыши: ','Mouse movement: ') + moveRole(m);
+  const usesPad = Object.keys(map).some(p => /^Num/.test(p) && p !== 'NumEnter');
+  document.getElementById('padwrap').style.display = S.numpad || usesPad ? '' : 'none';
+  fit();
+}
+function fit() {
+  const box = document.getElementById('boardbox'), b = document.getElementById('board');
+  b.style.transform = 'none'; box.style.height = '';
+  const k = Math.min(1, (box.clientWidth - 2) / b.offsetWidth);
+  b.style.transform = k < 1 ? `scale(${k})` : 'none';
+  box.style.height = Math.ceil(b.offsetHeight * k) + 2 + 'px';
+}
+function renderInspector() {
+  const el = document.getElementById('insp');
+  if (!selKey) { el.hidden = true; return; }
+  el.hidden = false;
+  const tok = selKey === 'NumEnter' ? 'Enter' : selKey;
+  const users = A.filter(a => (S.b[a.k] || []).some(t => phys(t).includes(selKey)));
+  const modes = MODES.map(([m, n]) => { const es = modeMap(m)[selKey]; if (!es) return ''; return `<span><b>${esc(tr(n))}:</b> ${esc(es[0].role)}${es[0].df ? ` <i class="dn">${esc(L(`(строки ${es[0].a} нет в файле, это значение @@VER@@ по умолчанию)`, `(no ${es[0].a} row in the file: the @@VER@@ default)`))}</i>` : ''}${es.slice(1).map(e => ` <s>${esc(e.role)}</s>`).join('')}</span>`; }).join('');
+  el.innerHTML = `<div>${keyImg(selKey)}</div><div>
+    <h3>${esc(nm(selKey))} <span class="note">${L('в bindings.ini: ','in bindings.ini: ')}${esc(iniTok(tok))}</span></h3>
+    <div class="modes">${modes || `<span>${L('Ни в одном режиме не используется.','Not used in any mode.')}</span>`}${HOT[selKey] ? `<span><b>${L('Мод','Mod')}:</b> ${esc(HOT[selKey])}</span>` : ''}</div>
+    <ul>${users.map(a => `<li><button class="xs" data-unbind="${a.k}" title="${esc(L('Убрать эту клавишу из действия','Remove this key from the action'))}">×</button>${esc(tr(a.n))} <span class="pad">${esc(tr(a.pad))}</span></li>`).join('')}</ul>
+    <div class="add"><select id="addsel" aria-label="${esc(L('Действие','Action'))}">${SECS.filter(s => s.id !== 'wheel' && s.id !== 'settings').map(s => `<optgroup label="${esc(tr(s.t))}">${s.subs.flatMap(([, it]) => it).filter(k => AK[k] && HOME[k] === s.id).map(k => `<option value="${k}">${esc(tr(AK[k].n))}</option>`).join('')}</optgroup>`).join('')}</select>
+    <button id="addbtn">${esc(L(`Назначить ${nm(selKey)} на это действие`, `Bind ${nm(selKey)} to this action`))}</button><button id="inspclose">${L('Закрыть','Close')}</button></div></div>`;
+}
+
+// ---------- list ----------
+function slotsHTML(a) {
+  const ks = S.b[a.k] || [];
+  const parts = ks.map((t, i) => `<span class="slot"><button class="sb${cap && cap.k === a.k && cap.i === i ? ' cap' : ''}" data-k="${a.k}" data-i="${i}" title="${esc(nm(t))}: ${L('нажми, чтобы сменить','click to change')}">${keyImg(t)}</button><button class="x" data-k="${a.k}" data-rm="${i}" aria-label="${L('Убрать','Remove')}">×</button><small>${i === 0 ? L('осн.','main') : i === 1 ? L('доп.','alt') : ''}</small></span>`);
+  if (ks.length < a.max) parts.push(`<span class="slot"><button class="sb ${ks.length ? 'add' : 'none'}${cap && cap.k === a.k && cap.i === ks.length ? ' cap' : ''}" data-k="${a.k}" data-i="${ks.length}" title="${L('Добавить клавишу','Add a key')}">${ks.length ? '+' : L('не назначено','unbound')}</button><small>${ks.length === 0 ? L('осн.','main') : ks.length === 1 ? L('доп.','alt') : ''}</small></span>`);
+  return parts.join('');
+}
+const TAGS = (tag, shared, ch, df) => (P077 ? '' : tag === 'ours' ? `<span class="tag ours">${L('наше','ours')}</span>` : tag === 'fix' ? `<span class="tag fix">${L('исправлено','fixed')}</span>` : '')
+  + (shared ? `<span class="tag sh">${L('общая','shared')}</span>` : '') + (ch ? `<span class="tag cg">${L('изменено','changed')}</span>` : '')
+  + (df ? `<span class="tag df" title="${esc(L('Этой строки нет в файле. Игра @@VER@@ возьмёт значение по умолчанию, оно и показано.','This row is not in the file. The @@VER@@ game uses its default, which is shown.'))}">${L('нет в файле','not in file')}</span>` : '');
+const WAS = () => L('было','was');
+function rowHTML(k, secId, warn) {
+  if (k[0] === '$') {
+    const sk = k.slice(1), s = SET[sk], v = S.set[sk] ?? '', ch = setChanged(sk), r = effSet(refP(), sk);
+    let ctl = '';
+    if (s.t === 'flag') ctl = `<input type="checkbox" class="sw" id="set-${sk}" data-set="${sk}" ${v === '1' ? 'checked' : ''} aria-label="${esc(tr(s.n))}">`;
+    else if (s.t === 'sel') ctl = `<select id="set-${sk}" data-set="${sk}">${s.o.map(o => `<option${o === v ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
+    else ctl = `<input type="number" id="set-${sk}" data-set="${sk}" step="${s.step}" min="0" value="${esc(v)}">`;
+    const shared = HOME[k] !== secId;
+    return `<div class="row${ch ? ' chg' : ''}" data-k="${k}" data-txt="${esc((s.n.join(' ') + ' ' + sk).toLowerCase())}">
+      <div class="rt"><div class="rn"><b>${esc(tr(s.n))}</b><span class="pad">${sk}</span>${TAGS(s.tag, shared, ch, !S.ex[k])}</div>
+      <div class="rd">${esc(tr(s.d))}</div></div>
+      <div class="slots"><span class="ctl">${ctl}</span>${ch ? `<span class="wasg"><span class="was">${WAS()}: ${r === null ? L('нет в стоке','not in stock') : esc(r)}</span><button class="rst" data-rset="${sk}" title="${esc(L('Вернуть','Reset'))}">↺</button></span>` : ''}</div></div>`;
+  }
+  const a = AK[k], ch = changed(k), r = effKeys(refP(), k), shared = HOME[k] !== secId;
+  const ov = PADKEYS.has(k) ? overrides(k) : [];
+  const rl = roles(a);
+  const where = PADKEYS.has(k) ? Object.entries(rl).map(([m, x]) => `${mn(m)}: ${x}`).join(' · ') : '';
+  const txt = (a.n.join(' ') + ' ' + k + ' ' + (S.b[k] || []).map(nm).join(' ') + ' ' + (S.b[k] || []).join(' ') + ' ' + where).toLowerCase();
+  const modes = Object.keys(rl).join(' ');
+  return `<div class="row${ch ? ' chg' : ''}${warn ? ' bad' : ''}" data-k="${k}" data-modes="${modes}" data-txt="${esc(txt)}">
+    <div class="rt"><div class="rn"><b>${esc(tr(a.n))}</b><span class="pad">${esc(tr(a.pad))}</span>${TAGS(a.tag, shared, ch, dfRow(k))}</div>
+    <div class="rd">${esc(tr(a.d) || where)}</div></div>
+    <div class="slots">${slotsHTML(a)}${ch ? `<span class="wasg"><span class="was">${WAS()}: ${r === null ? L('нет в стоке','not in stock') : r.length ? r.map(t => keyImg(t, 28)).join('') : L('не назначено','unbound')}</span><button class="rst" data-rst="${k}" title="${esc(L(`Вернуть как в «${pname(refP())}»`, `Reset to “${pname(refP())}”`))}">↺</button></span>` : ''}</div>
+    <div class="rov">${ov.length ? L('Перебито: ','Overridden: ') + esc(ov.join(' · ')) : ''}</div>
+    <div class="rw">${warn ? esc([...warn].join('. ')) : ''}</div></div>`;
+}
+// sections the list shows: the selected mode's own, then what else acts in that mode
+function listSecs() {
+  const q = document.getElementById('q').value.trim(), view = q ? 'all' : S.view;
+  if (view === 'all') return SECS;
+  if (view === 'settings') return SECS.filter(s => s.id === 'settings' || s.id === 'wheel');
+  const m = S.mode, own = SECS.filter(s => MODE_SECS[m].includes(s.id));
+  const shown = new Set(own.flatMap(s => s.subs.flatMap(([, it]) => it)));
+  const act = A.filter(a => !shown.has(a.k) && roles(a)[m]);
+  const keys = act.filter(a => !PADKEYS.has(a.k)).map(a => a.k), pad = act.filter(a => PADKEYS.has(a.k)).map(a => a.k);
+  const subs = [];
+  if (keys.length) subs.push([['Отдельные клавиши','Dedicated keys'], keys]);
+  if (pad.length) subs.push([['Кнопки геймпада','Pad buttons'], pad]);
+  const [ru, en] = MODES.find(x => x[0] === m)[1];
+  const more = {id:'more', t:[`Ещё работает в режиме «${ru}»`, `Also active in “${en}”`],
+    p:['Строки из других разделов, которые действуют в этом режиме. Изменение применяется везде, где строка работает.','Rows from other sections that act in this mode. A change applies everywhere the row works.'], subs};
+  return subs.length ? [...own, more] : own;
+}
+function secHTML(s, w) {
+  const ico = SEC_ICO[s.id] ? `<span class="mi">${svg(SEC_ICO[s.id])}</span>` : '';
+  return `<section class="sec" id="s-${s.id}"><h2>${ico}${esc(tr(s.t))}</h2><p>${esc(tr(s.p))}</p>${s.subs.map(([t, items]) => `<h3 class="sub">${esc(tr(t))}</h3><div class="rows">${items.map(k => rowHTML(k, s.id === 'more' ? HOME[k] : s.id, w[k])).join('')}</div>`).join('')}</section>`;
+}
+function renderViews() {
+  const v = document.getElementById('q').value.trim() ? 'all' : S.view;
+  const b = (id, ico, label) => `<button data-view="${id}" aria-pressed="${v === id}">${svg(ico)}${esc(label)}</button>`;
+  document.getElementById('views').innerHTML = b('mode', S.mode, L(`Раздел «${mn(S.mode)}»`, `“${mn(S.mode)}” section`)) + b('settings', 'gear', L('Настройки', 'Settings')) + b('all', 'list', L('Все разделы', 'All sections'));
+  document.getElementById('views').setAttribute('aria-label', L('Что показать в списке', 'What the list shows'));
+}
+function renderList() {
+  const w = problems(), secs = listSecs();
+  document.getElementById('list').innerHTML = secs.map(s => secHTML(s, w)).join('') + `<p class="note" id="empty" hidden>${L('Ничего не найдено.','Nothing found.')}</p>`;
+  const all = secs === SECS;
+  document.getElementById('secnav').hidden = !all;
+  document.getElementById('secnav').innerHTML = all ? SECS.map(s => `<a href="#s-${s.id}">${esc(tr(s.t))}</a>`).join('') + `<a href="#s-out">bindings.ini</a><a href="#s-icons">${L('Иконки','Icons')}</a>` : '';
+  renderViews();
+  filter();
+}
+function filter() {
+  const q = document.getElementById('q').value.trim().toLowerCase();
+  const oc = document.getElementById('onlychg').checked;
+  for (const r of document.querySelectorAll('#list .row')) r.hidden = !((!q || r.dataset.txt.includes(q)) && (!oc || r.classList.contains('chg')));
+  for (const rows of document.querySelectorAll('#list .rows')) {
+    const any = [...rows.children].some(r => !r.hidden); rows.hidden = !any;
+    const h = rows.previousElementSibling; if (h && h.matches('h3')) h.hidden = !any;
+  }
+  let shown = 0;
+  for (const sec of document.querySelectorAll('#list .sec')) { const any = [...sec.querySelectorAll('.row')].some(r => !r.hidden); sec.hidden = !any; shown += any; }
+  document.getElementById('empty').hidden = shown > 0;
+}
+function iniText() {
+  const out = [L('# bindings.ini для VODKA @@VER@@ (клавиатура и мышь), собран в редакторе биндов.', '# bindings.ini for VODKA @@VER@@ (keyboard & mouse), made in the bind editor.'),
+    L('# Секции в [скобках] игра и лаунчер пропускают: они только для чтения глазами.', '# The game and launcher skip [section] lines: they are only for reading.'),
+    L('# Несколько клавиш через запятую, none = не назначено. Клавиши без имени пишутся кодом, например 0x5B.', '# Several keys separated by commas, none = unbound. Keys without a name are written as a code, e.g. 0x5B.'),
+    L('# Горячие клавиши мода: Ctrl+F5 = пешком, F6 = курсор, F7 = вид от 1-го лица, F8 = автоцентр, [ ] = чувствительность', '# Mod hotkeys: Ctrl+F5 = on foot, F6 = cursor, F7 = first person, F8 = auto-center, [ ] = sensitivity'), ''];
+  const done = new Set();
+  const line = k => {
+    if (done.has(k)) return; done.add(k);
+    if (k[0] === '$') { const sk = k.slice(1); const v = S.set[sk]; if (v === undefined || v === '') return; out.push((S.ex[k] ? '' : '# ') + `${sk} = ${v}`); return; }
+    out.push((S.ex[k] ? '' : '# ') + `${k} = ${fmtKeys(S.b[k])}`);
+  };
+  const secName = {foot:'OnFoot',car:'Ground',bike:'TwoWheel',boat:'Boat',air:'Air',mini:'Minigames',common:'Pad',wheel:'Wheel',settings:'Settings'};
+  for (const s of [SECS[8], ...SECS.slice(0, 8)]) {
+    const items = s.subs.flatMap(([, it]) => it).filter(k => HOME[k] === s.id);
+    if (!items.length) continue;
+    out.push(`[${secName[s.id]}]  # ${tr(s.t)}`);
+    for (const k of items) line(k);
+    out.push('');
+  }
+  const ex = S.extras.split('\n').map(x => x.trimEnd()).filter(x => x.trim());
+  if (ex.length) { out.push('[Other]  # ' + L('Другие строки', 'Other lines')); out.push(...ex); out.push(''); }
+  return out.join('\r\n');
+}
+function renderIni() { document.getElementById('ini').textContent = iniText(); }
+function renderGallery() {
+  const used = new Set(); for (const a of A) for (const t of S.b[a.k] || []) for (const p of phys(t)) used.add(p);
+  const ids = Object.keys(ICONLIST);
+  document.getElementById('gal').innerHTML = ids.map(id => `<figure class="${used.has(id) ? 'used' : ''}"><img src="${esc(iconURL(id))}" alt="${esc(nm(id))}" loading="lazy"><figcaption>${esc(tr(ICONLIST[id]))}</figcaption></figure>`).join('');
+}
+const ICONLIST = {};
+for (const id of [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789']) ICONLIST[id] = id;
+for (let i = 1; i <= 12; i++) ICONLIST['F' + i] = 'F' + i;
+for (const id of ['Esc','Grave','Minus','Equals','LBracket','RBracket','Backslash','Semicolon','Quote','Comma','Period','Slash','Backspace','Tab','CapsLock','Enter','Shift','LShift','RShift','Ctrl','LCtrl','RCtrl','Alt','LAlt','RAlt','LWin','RWin','Apps','Space','PrtSc','ScrLk','Pause','Insert','Delete','Home','End','PageUp','PageDown','Up','Down','Left','Right','NumLock','Num0','Num1','Num2','Num3','Num4','Num5','Num6','Num7','Num8','Num9','NumDiv','NumMul','NumSub','NumAdd','NumDecimal','NumEnter','Mouse1','Mouse2','Mouse3','Mouse4','Mouse5','WheelUp','WheelDown']) ICONLIST[id] = id === 'NumEnter' ? 'Enter (Num)' : iniTok(id);
+Object.assign(ICONLIST, {Wheel:['колесо','wheel'], MouseMove:['мышь','mouse'], MouseLR:['мышь ←→','mouse ←→'], MouseUD:['мышь ↑↓','mouse ↑↓'], WASD:'WASD', WS:'W/S', AD:'A/D', IJKL:'IJKL', Arrows:['стрелки','arrows'], ArrowsUD:'↑/↓', ArrowsLR:'←/→'});
+
+function renderAll() {
+  document.getElementById('mtitle').innerHTML = `<span class="mi">${svg(S.mode)}</span>${esc(mn(S.mode))}`;
+  document.getElementById('mnote').textContent = tr(MODES.find(m => m[0] === S.mode)[2]);
+  for (const t of document.querySelectorAll('.tab')) t.setAttribute('aria-selected', String(t.dataset.m === S.mode));
+  document.getElementById('layout').value = S.layout;
+  document.getElementById('numpad').checked = S.numpad;
+  const nm0 = missing().length;
+  document.getElementById('lgdf').hidden = !nm0;
+  const fb = document.getElementById('fillmiss'); fb.hidden = !nm0;
+  fb.textContent = L(`Дописать недостающие строки стандартом @@VER@@ (${nm0})`, `Add the missing rows with @@VER@@ standard values (${nm0})`);
+  document.getElementById('undo').disabled = !hist.length;
+  document.getElementById('redo').disabled = !fut.length;
+  if (document.activeElement !== document.getElementById('extras')) document.getElementById('extras').value = S.extras;
+  renderBoard(); renderInspector(); renderList(); renderIni(); renderGallery(); save();
+}
+const pname = p => p ? (p.fname ? L('Файл: ', 'File: ') + p.fname : tr(p.name)) : '';
+function presetOptions() {
+  // the set list: VODKA standard and Custom (plus an opened file); comparing also offers stock 0.8.0
+  const file = S.file ? [['file', pname(S.file)]] : [];
+  const sets = [['def', pname(PRE.def)], ['my', pname(PRE.my)], ...(S.preset === 'stock' ? [['stock', pname(PRE.stock)]] : []), ...file];
+  const refs = [['def', pname(PRE.def)], ['my', pname(PRE.my)], ...(HAS_STOCK ? [['stock', pname(PRE.stock)]] : []), ...file];
+  document.getElementById('preset').innerHTML = sets.map(([v, n]) => `<option value="${v}"${v === S.preset ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  document.getElementById('refsel').innerHTML = refs.map(([v, n]) => `<option value="${v}"${v === S.ref ? ' selected' : ''}>${esc(n)}</option>`).join('');
+}
+
+// ---------- static texts ----------
+const TX = {
+  title:['Бинды VODKA @@VER@@','VODKA @@VER@@ binds'], preset:['Набор','Set'], cmp:['Сравнить с','Compare with'], open:['Открыть bindings.ini','Open bindings.ini'],
+  undo:['Отменить (Ctrl+Z)','Undo (Ctrl+Z)'], redo:['Вернуть (Ctrl+Y)','Redo (Ctrl+Y)'], png:['Картинка PNG','PNG picture'], save:['Скачать bindings.ini','Download bindings.ini'],
+  layout:['Раскладка геймпада в игре','In-game pad layout'], layoutOurs:['Как в Custom (A прыжок, LS бег)','As in Custom (A jump, LS sprint)'], layoutStd:['Стандартная игры (A бег, X прыжок)','Game standard (A sprint, X jump)'],
+  numpad:['Цифровой блок','Numpad'], lgOn:['назначено','bound'], lgChg:['изменено','changed'], lgBad:['конфликт','conflict'], lgHot:['горячая клавиша мода','mod hotkey'], lgDf:['строки нет в файле, игра берёт своё по умолчанию','row not in the file, the game uses its default'],
+  search:['Найти действие или клавишу: «фары», «Space», «радио»','Find an action or key: “headlights”, “Space”, “radio”'], onlyChg:['Только изменённые','Changed only'],
+  exH:['Другие строки файла','Other lines of the file'], exP:['Строки, которых нет в списке выше (ArmVehicles, SoftThrottle и другие). Они попадут в файл как есть, их можно править здесь.','Lines that are not in the list above (ArmVehicles, SoftThrottle and others). They go into the file as they are; you can edit them here.'],
+  outH:['Готовый bindings.ini','Your bindings.ini'], outP:['Кладётся рядом с vodka.exe (или в папку данных, если так настроено в лаунчере). Строки в [скобках] игра и лаунчер пропускают, они только делят файл на секции. Действия, которых не было в исходном файле и которые ты не трогал, записаны комментарием: игра возьмёт для них своё значение по умолчанию.','Goes next to vodka.exe (or in the data folder, if the launcher is set up that way). The game and launcher skip [section] lines; they only divide the file. Actions that were not in the original file and that you did not touch are written as comments: the game uses its own defaults for them.'],
+  copy:['Копировать текст','Copy text'], png2:['Картинка: все бинды с иконками','Picture: all binds with icons'],
+  icH:['Все иконки клавиш','All key icons'], icP:['125 иконок в стиле наших подсказок: вся клавиатура, цифровой блок, кнопки и колесо мыши, сочетания для стиков. Подсвечены клавиши, занятые в текущих биндах. Подпись — как клавиша пишется в bindings.ini.','125 icons in the style of our prompts: the whole keyboard, the numpad, mouse buttons and wheel, stick combos. Keys used by the current binds are highlighted. The caption is how the key is written in bindings.ini.'],
+  galpng:['Скачать лист иконок PNG','Download the icon sheet PNG'],
+  capzone:['Нажми клавишу, кликни кнопкой мыши здесь или покрути колесо. Можно кликнуть клавишу на схеме вверху.','Press a key, click a mouse button here or turn the wheel. You can also click a key on the board above.'],
+  anyShift:['Любой Shift','Either Shift'], anyCtrl:['Любой Ctrl','Either Ctrl'], anyAlt:['Любой Alt','Either Alt'], wUp:['Колесо ↑','Wheel ↑'], wDown:['Колесо ↓','Wheel ↓'], clear:['Очистить','Clear'], cancel:['Отмена','Cancel'], close:['Закрыть','Close']};
+function applyStatic() {
+  document.documentElement.lang = LANG;
+  document.title = tr(TX.title);
+  for (const el of document.querySelectorAll('[data-t]')) el.textContent = tr(TX[el.dataset.t]);
+  for (const el of document.querySelectorAll('[data-tp]')) el.placeholder = tr(TX[el.dataset.tp]);
+  for (const el of document.querySelectorAll('[data-tt]')) el.title = tr(TX[el.dataset.tt]);
+  for (const b of document.querySelectorAll('[data-lang]')) b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
+  for (const t of document.querySelectorAll('.tab')) { t.title = mn(t.dataset.m); t.setAttribute('aria-label', mn(t.dataset.m)); }
+  document.getElementById('dlgimg').alt = L('Готовая картинка', 'Finished picture');
+}
+function setLang(l) {
+  LANG = l === 'en' ? 'en' : 'ru';
+  try { localStorage.setItem(LS_KEY + '-lang', LANG); } catch (e) {}
+  buildBoard(); applyStatic(); presetOptions(); renderAll();
+}
+
+// ---------- editing ----------
+function assign(k, i, id) {
+  const a = AK[k]; if (!a || !id) return;
+  push();
+  let ks = [...(S.b[k] || [])];
+  const j = ks.indexOf(id);
+  if (j >= 0 && j !== i) ks.splice(j, 1);
+  if (i >= ks.length) ks.push(id); else ks[i] = id;
+  ks = [...new Set(ks)];
+  if (a.max === 1) ks = [id]; else if (ks.length > a.max) ks = ks.slice(0, a.max);
+  S.b[k] = ks; S.ex[k] = 1;
+  toast(`${tr(a.n)}: ${ks.map(nm).join(', ') || L('не назначено','unbound')}`);
+  renderAll();
+}
+function removeKey(k, i) { push(); S.b[k] = (S.b[k] || []).filter((_, j) => j !== i); S.ex[k] = 1; renderAll(); }
+function startCap(k, i) {
+  cap = {k, i};
+  document.body.classList.add('capturing');
+  document.getElementById('captext').textContent = L(`Новая клавиша для «${tr(AK[k].n)}» (${i === 0 ? 'основная' : i === 1 ? 'дополнительная' : 'ещё одна'}).` + (AK[k].max === 1 ? ' Здесь игра читает одну клавишу.' : '') + ' Esc тоже назначается, для отмены есть кнопка «Отмена».',
+    `New key for “${tr(AK[k].n)}” (${i === 0 ? 'main' : i === 1 ? 'alternative' : 'one more'}).` + (AK[k].max === 1 ? ' The game reads one key here.' : '') + ' Esc can be bound too; use “Cancel” to stop.');
+  document.getElementById('capbar').hidden = false;
+  document.getElementById('capzone').focus({preventScroll:true});
+  renderList();
+}
+function endCap() { cap = null; document.body.classList.remove('capturing'); document.getElementById('capbar').hidden = true; renderList(); }
+function capKey(id) { if (!cap) return; const {k, i} = cap; cap = null; document.body.classList.remove('capturing'); document.getElementById('capbar').hidden = true; assign(k, i, id); }
+let tt;
+function toast(s) { const t = document.getElementById('toast'); t.textContent = s; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => { t.hidden = true; }, 1800); }
+
+// ---------- output ----------
+let DL = null;
+async function saveFile(filename, data, mime) {
+  if (DL) { try { await DL.save({filename, data}); toast(L('Сохранено: ', 'Saved: ') + filename); return true; } catch (e) { if (e && e.name === 'AbortError') return false; } }
+  // a plain browser (the offline copy): an ordinary download
+  try {
+    const blob = data instanceof Blob ? data : new Blob([data], {type: mime || 'text/plain;charset=utf-8'});
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = filename; a.hidden = true; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(L('Скачано: ', 'Downloaded: ') + filename);
+    return true;
+  } catch (e) { return false; }
+}
+async function saveIni() {
+  const text = iniText();
+  if (!(await saveFile('bindings.ini', text, 'text/plain;charset=utf-8'))) {
+    try { await navigator.clipboard.writeText(text); toast(L('Скачивание недоступно здесь, текст скопирован', 'Download is not available here; the text was copied')); } catch (e) { toast(L('Скопируй текст из блока «Готовый bindings.ini»', 'Copy the text from “Your bindings.ini”')); }
+  }
+}
+const loadImg = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
+async function sheetCanvas() {
+  try { await document.fonts.ready; } catch (e) {}
+  const W = 2000, colW = 620, gap = 20, pad = 40, rowH = 52, iconH = 40;
+  const secs = SECS.filter(s => !['wheel','settings'].includes(s.id)).map(s => ({t:tr(s.t), subs:s.subs.map(([t, it]) => [tr(t), it.filter(k => AK[k] && HOME[k] === s.id)]).filter(([, it]) => it.length)})).filter(s => s.subs.length);
+  const need = new Set(); for (const a of A) { for (const t of S.b[a.k] || []) need.add(t); const r = effKeys(refP(), a.k); if (r) for (const t of r) need.add(t); }
+  const imgs = {}; await Promise.all([...need].filter(hasIcon).map(async id => { imgs[id] = await loadImg(iconURL(id)); }));
+  const blockH = s => 50 + s.subs.reduce((h, [, it]) => h + 34 + it.length * rowH, 0) + 10;
+  const cols = [[], [], []], hs = [0, 0, 0];
+  for (const s of secs) { const i = hs.indexOf(Math.min(...hs)); cols[i].push(s); hs[i] += blockH(s) + gap; }
+  const H = 170 + Math.max(...hs) + pad;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#12141a'; g.fillRect(0, 0, W, H);
+  const F = (w, s) => `${w} ${s}px Archivo, "Segoe UI", sans-serif`;
+  g.fillStyle = '#ffffff'; g.font = F(800, 48); g.fillText(tr(TX.title), pad, 72);
+  g.font = F(400, 22); g.fillStyle = '#a7aebd';
+  const d = new Date(), ds = `${d.getDate()}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+  const cur = S.preset === 'file' && S.file ? pname(S.file) : PRE[S.preset] ? pname(PRE[S.preset]) : L('Текущие правки', 'Current edits');
+  g.fillText(L(`${cur} · ${ds} · розовым отмечено, что изменено относительно «${pname(refP())}»`, `${cur} · ${ds} · pink marks what changed compared with “${pname(refP())}”`), pad, 110);
+  const sizeOf = img => [img.width * iconH / img.height, iconH];
+  cols.forEach((col, ci) => {
+    let y = 150; const x0 = pad + ci * (colW + gap);
+    for (const s of col) {
+      g.fillStyle = '#1b1e27'; g.beginPath(); g.roundRect(x0, y, colW, blockH(s), 16); g.fill();
+      g.fillStyle = '#ffffff'; g.font = F(800, 30); g.fillText(s.t, x0 + 20, y + 40);
+      let yy = y + 50;
+      for (const [st, items] of s.subs) {
+        g.fillStyle = '#8f97a8'; g.font = F(600, 20); g.fillText(st, x0 + 20, yy + 24); yy += 34;
+        for (const k of items) {
+          const a = AK[k], ch = changed(k);
+          if (ch) { g.fillStyle = '#4a1a2c'; g.beginPath(); g.roundRect(x0 + 10, yy + 2, colW - 20, rowH - 4, 10); g.fill(); }
+          let x = x0 + 20;
+          const ks = S.b[k] || [];
+          if (!ks.length) { g.fillStyle = '#6f7889'; g.font = F(600, 18); g.fillText(L('не назначено', 'unbound'), x, yy + 33); x += 120; }
+          for (const t of ks) {
+            const im = imgs[t];
+            if (im) { const [w, h] = sizeOf(im); g.drawImage(im, x, yy + 6, w, h); x += w + 4; }
+            else { g.fillStyle = '#fff'; g.font = F(800, 18); g.fillText(t, x, yy + 33); x += g.measureText(t).width + 10; }
+          }
+          x = Math.max(x + 8, x0 + 230);
+          g.fillStyle = ch ? '#ffd0e0' : '#eef0f5'; g.font = F(600, 20);
+          let label = tr(a.n); while (g.measureText(label).width > x0 + colW - 20 - x - (ch ? 110 : 0) && label.length > 4) label = label.slice(0, -2) + '…';
+          g.fillText(label, x, yy + 33);
+          if (ch) {
+            const r = effKeys(refP(), k) || [];
+            let rx = x0 + colW - 20; g.font = F(600, 15); g.fillStyle = '#ff7aa5';
+            const sm = 26;
+            for (const t of [...r].reverse()) { const im = imgs[t]; if (im) { const w = im.width * sm / im.height; rx -= w; g.drawImage(im, rx, yy + 13, w, sm); rx -= 2; } }
+            const lbl = r.length ? WAS() : WAS() + ': —'; rx -= g.measureText(lbl).width + 6; g.fillText(lbl, rx, yy + 32);
+          }
+          yy += rowH;
+        }
+      }
+      y += blockH(s) + gap;
+    }
+  });
+  return c;
+}
+async function galleryCanvas() {
+  const ids = Object.keys(ICONLIST), cols = 10, cw = 180, chh = 150, pad = 30;
+  const rows = Math.ceil(ids.length / cols);
+  const c = document.createElement('canvas'); c.width = cols * cw + pad * 2; c.height = rows * chh + pad * 2 + 70;
+  const g = c.getContext('2d'); g.fillStyle = '#12141a'; g.fillRect(0, 0, c.width, c.height);
+  try { await document.fonts.ready; } catch (e) {}
+  g.fillStyle = '#fff'; g.font = '800 36px Archivo, sans-serif'; g.fillText(L('Иконки клавиш VODKA @@VER@@', 'VODKA @@VER@@ key icons'), pad, 56);
+  const imgs = await Promise.all(ids.map(id => loadImg(iconURL(id))));
+  ids.forEach((id, i) => {
+    const x = pad + (i % cols) * cw, y = pad + 70 + Math.floor(i / cols) * chh, im = imgs[i];
+    if (im) { const s = Math.min(1, (cw - 20) / im.width); g.drawImage(im, x + (cw - im.width * s) / 2, y, im.width * s, im.height * s); }
+    g.fillStyle = '#c6ccd8'; g.font = '600 18px Archivo, sans-serif'; g.textAlign = 'center'; g.fillText(tr(ICONLIST[id]), x + cw / 2, y + 130); g.textAlign = 'left';
+  });
+  return c;
+}
+async function exportCanvas(c, filename) {
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  if (blob && await saveFile(filename, blob)) return;
+  const url = c.toDataURL('image/png');
+  document.getElementById('dlgimg').src = url;
+  document.getElementById('dlgtext').textContent = L('Скачивание здесь недоступно: сохрани картинку правой кнопкой мыши.', 'Download is not available here: save the picture with a right click.');
+  const dl = document.getElementById('dlg'); if (dl.showModal) dl.showModal(); else dl.setAttribute('open', '');
+}
+window.__exportSheet = async () => (await sheetCanvas()).toDataURL('image/png');
+window.__exportGallery = async () => (await galleryCanvas()).toDataURL('image/png');
+
+// ---------- events ----------
+function bind() {
+  document.getElementById('tabs').innerHTML = MODES.map(([m]) => `<button class="tab" role="tab" data-m="${m}">${svg(m)}</button>`).join('');
+  document.getElementById('tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (!t) return; S.mode = t.dataset.m; S.view = 'mode'; renderAll(); });
+  document.getElementById('views').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (!b) return; S.view = b.dataset.view; document.getElementById('q').value = ''; renderList(); save(); });
+  for (const b of document.querySelectorAll('[data-lang]')) b.addEventListener('click', () => setLang(b.dataset.lang));
+  document.getElementById('board').addEventListener('click', e => {
+    const k = e.target.closest('.k[data-id]'); if (!k) return;
+    if (cap) { const id = k.dataset.id === 'NumEnter' ? 'Enter' : k.dataset.id; capKey(id); return; }
+    selKey = selKey === k.dataset.id ? null : k.dataset.id; renderBoard(); renderInspector();
+  });
+  document.getElementById('insp').addEventListener('click', e => {
+    const u = e.target.closest('[data-unbind]');
+    if (u) { const k = u.dataset.unbind; push(); S.b[k] = (S.b[k] || []).filter(t => !phys(t).includes(selKey)); S.ex[k] = 1; renderAll(); return; }
+    if (e.target.id === 'addbtn') { const k = document.getElementById('addsel').value; const id = selKey === 'NumEnter' ? 'Enter' : selKey; assign(k, AK[k].max === 1 ? 0 : (S.b[k] || []).length, id); return; }
+    if (e.target.id === 'inspclose') { selKey = null; renderBoard(); renderInspector(); }
+  });
+  document.getElementById('list').addEventListener('click', e => {
+    const rm = e.target.closest('[data-rm]'); if (rm) { removeKey(rm.dataset.k, +rm.dataset.rm); return; }
+    const sb = e.target.closest('.sb'); if (sb) { if (cap && cap.k === sb.dataset.k && cap.i === +sb.dataset.i) endCap(); else startCap(sb.dataset.k, +sb.dataset.i); return; }
+    const r = e.target.closest('[data-rst]'); if (r) { const k = r.dataset.rst; push(); S.b[k] = [...(effKeys(refP(), k) || [])]; S.ex[k] = 1; renderAll(); return; }
+    const rs = e.target.closest('[data-rset]'); if (rs) { const k = rs.dataset.rset; const v = effSet(refP(), k); push(); if (v === null) { delete S.set[k]; delete S.ex['$' + k]; } else { S.set[k] = v; S.ex['$' + k] = 1; } renderAll(); }
+  });
+  document.getElementById('list').addEventListener('change', e => {
+    const el = e.target.closest('[data-set]'); if (!el) return;
+    const k = el.dataset.set; push();
+    S.set[k] = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value; S.ex['$' + k] = 1; renderAll();
+  });
+  document.getElementById('q').addEventListener('input', renderList);
+  document.getElementById('onlychg').addEventListener('input', filter);
+  document.getElementById('layout').addEventListener('change', e => { S.layout = e.target.value; renderAll(); });
+  document.getElementById('numpad').addEventListener('change', e => { S.numpad = e.target.checked; renderBoard(); save(); });
+  document.getElementById('preset').addEventListener('change', e => { push(); fromPreset(e.target.value); presetOptions(); renderAll(); toast(L('Набор: ', 'Set: ') + e.target.selectedOptions[0].textContent); });
+  document.getElementById('refsel').addEventListener('change', e => { S.ref = e.target.value; renderAll(); });
+  document.getElementById('file').addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const text = await f.text(); push();
+    S.file = {fname:f.name, ...parseIni(text)}; fromPreset('file'); presetOptions(); renderAll(); toast(L('Открыт ', 'Opened ') + f.name); e.target.value = '';
+  });
+  addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  addEventListener('drop', async e => {
+    const f = e.dataTransfer && e.dataTransfer.files[0]; if (!f) return; e.preventDefault();
+    const text = await f.text(); push();
+    S.file = {fname:f.name, ...parseIni(text)}; fromPreset('file'); presetOptions(); renderAll(); toast(L('Открыт ', 'Opened ') + f.name);
+  });
+  document.getElementById('extras').addEventListener('input', e => { S.extras = e.target.value; renderIni(); save(); });
+  document.getElementById('fillmiss').addEventListener('click', () => { const n = fillMissing(); renderAll(); toast(L(`Дописано строк: ${n}`, `Rows added: ${n}`)); });
+  document.getElementById('undo').addEventListener('click', undo);
+  document.getElementById('redo').addEventListener('click', redo);
+  for (const id of ['save','save2']) document.getElementById(id).addEventListener('click', saveIni);
+  document.getElementById('copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(iniText()); toast(L('Скопировано', 'Copied')); } catch (e) { toast(L('Не получилось скопировать, выдели текст вручную', 'Could not copy; select the text by hand')); } });
+  for (const id of ['png','png2']) document.getElementById(id).addEventListener('click', async () => exportCanvas(await sheetCanvas(), 'vodka-' + (P077 ? '077' : '080') + '-binds.png'));
+  document.getElementById('galpng').addEventListener('click', async () => exportCanvas(await galleryCanvas(), 'vodka-' + (P077 ? '077' : '080') + '-key-icons.png'));
+  document.getElementById('dlgclose').addEventListener('click', () => document.getElementById('dlg').close?.());
+  document.getElementById('capcancel').addEventListener('click', endCap);
+  document.getElementById('capclear').addEventListener('click', () => { if (!cap) return; const {k, i} = cap; endCap(); if (i < (S.b[k] || []).length) removeKey(k, i); });
+  document.getElementById('capbar').addEventListener('click', e => { const b = e.target.closest('[data-tok]'); if (b) capKey(b.dataset.tok); });
+  const zone = document.getElementById('capzone');
+  zone.addEventListener('mousedown', e => { if (!cap) return; e.preventDefault(); capKey(['Mouse1','Mouse3','Mouse2','Mouse4','Mouse5'][e.button]); });
+  zone.addEventListener('contextmenu', e => e.preventDefault());
+  for (const ev of ['mouseup','auxclick']) zone.addEventListener(ev, e => e.preventDefault());
+  zone.addEventListener('wheel', e => { if (!cap) return; e.preventDefault(); capKey(e.deltaY < 0 ? 'WheelUp' : 'WheelDown'); }, {passive:false});
+  window.addEventListener('keydown', e => {
+    if (cap) { const id = codeToId(e.code); if (id) { e.preventDefault(); e.stopPropagation(); capKey(id); } return; }
+    if (e.target.matches('input,textarea,select')) return;
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY') { e.preventDefault(); redo(); }
+  }, true);
+  window.addEventListener('resize', fit);
+}
+function undo() { if (!hist.length) return; fut.push(snap()); restore(hist.pop()); renderAll(); }
+function redo() { if (!fut.length) return; hist.push(snap()); restore(fut.pop()); renderAll(); }
+
+// ---------- start ----------
+function start(data) {
+  loadPresets();
+  let st = data && data.b ? data : null;
+  if (!st) { try { st = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { st = null; } }
+  if (st && st.b) {
+    S.file = st.file || null; S.preset = st.preset || 'my'; S.ref = st.ref || 'def'; S.mode = st.mode || 'foot'; S.view = st.view || 'mode'; S.layout = st.layout || 'ours'; S.numpad = !!st.numpad;
+    fromPreset(S.preset === 'file' && !S.file ? 'my' : S.preset);
+    S.b = {...S.b, ...st.b}; S.set = {...S.set, ...st.set}; S.ex = st.ex || S.ex; S.extras = st.extras ?? S.extras; S.layout = st.layout || S.layout;
+    if (S.preset === 'my') fillMissing(true);
+  } else fromPreset('my');
+  if (S.ref === 'file' && !S.file) S.ref = 'def';
+  let lg = st && st.lang; try { lg = localStorage.getItem(LS_KEY + '-lang') || lg; } catch (e) {}
+  if (!lg) lg = /^ru|^uk|^be/i.test(navigator.language || 'ru') ? 'ru' : 'en';
+  LANG = lg === 'en' ? 'en' : 'ru';
+  buildBoard(); bind(); applyStatic(); presetOptions(); renderAll();
+  window.claude?.hot?.snapshot?.(() => ({...JSON.parse(snap()), preset:S.preset, ref:S.ref, mode:S.mode, view:S.view, lang:LANG, layout:S.layout, numpad:S.numpad, file:S.file}));
+  window.claude?.use?.('downloads').then(d => { DL = d; }).catch(() => {});
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? null);
+}
+</script>
+</body>
+</html>

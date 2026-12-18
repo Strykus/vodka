@@ -4,7 +4,7 @@ Packs the VODKA 0.7.7-KBM fork release: a portable zip, an update zip and SHA256
 .DESCRIPTION
 Takes vodka.exe and vodka-launcher.exe built from this checkout and the compiled replacement
 shaders (target\shader-replace after a build), and adds the fork's own files from this folder
-(bindings.ini with our layout, Start-VD.cmd, rs-*.txt, README-KBM, Install-Update) and docs\kbm.
+(bindings.ini with our layout, Bind-Editor.html, Start-VD.cmd, rs-*.txt, README-KBM, Install-Update) and docs\kbm.
 
 The release carries no game files and no third-party runtimes: nvngx_latewarp.dll (Reflex 2
 Frame Warp) comes from the launcher's Get Runtimes, and the optional key-cap icon pack
@@ -85,7 +85,7 @@ $ours = [ordered]@{
     'vodka-launcher.exe' = (Resolve-Path -LiteralPath $Launcher).Path
 }
 foreach ($file in 'bindings.ini', 'bindings-vodka.ini', 'rs-camera.txt', 'rs-minigame.txt', 'Start-VD.cmd',
-                  'README-KBM.txt', 'README-KBM-RU.txt') {
+                  'README-KBM.txt', 'README-KBM-RU.txt', 'Bind-Editor.html') {
     $ours[$file] = Join-Path $here $file
 }
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $repo 'docs/kbm') -File | Sort-Object Name) {
@@ -140,7 +140,7 @@ $zips = "$Name-win64.zip", "$Name-update.zip"
 New-Zip (Join-Path $Out $zips[0]) $portable
 New-Zip (Join-Path $Out $zips[1]) $update
 
-$sums = foreach ($file in @($zips) + @('vodka.exe', 'vodka-launcher.exe', 'bindings.ini')) {
+$sums = foreach ($file in @($zips) + @('vodka.exe', 'vodka-launcher.exe', 'bindings.ini', 'Bind-Editor.html')) {
     $path = if ($ours.Contains($file)) { $ours[$file] } else { Join-Path $Out $file }
     '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant(), $file
 }

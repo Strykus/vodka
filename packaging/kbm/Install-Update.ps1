@@ -44,7 +44,8 @@ if ($running) { throw 'Close the game and the VODKA launcher first, then run thi
 
 # 1. Our files, keeping the replaced ones.
 $ours = 'vodka.exe', 'vodka-launcher.exe', 'bindings.ini', 'bindings-vodka.ini', 'rs-camera.txt',
-        'rs-minigame.txt', 'Start-VD.cmd', 'README-KBM.txt', 'README-KBM-RU.txt', 'mandy-icons\keyboard.gfx'
+        'rs-minigame.txt', 'Start-VD.cmd', 'README-KBM.txt', 'README-KBM-RU.txt', 'Bind-Editor.html',
+        'mandy-icons\keyboard.gfx'
 # The public release carries no key-cap icon pack: an installed one stays as it is.
 $optional = 'mandy-icons\keyboard.gfx'
 $missing = $ours | Where-Object { $optional -notcontains $_ -and -not (Test-Path -LiteralPath (Join-Path $src $_)) }
@@ -110,7 +111,7 @@ $null = $json | ConvertFrom-Json   # must still parse
 Write-Host ''
 Write-Host "Updated:  $Dst" -ForegroundColor Green
 Write-Host "          $before -> 0.7.7-KBM"
-Write-Host "          vodka.exe, vodka-launcher.exe, bindings.ini (ours), Start-VD.cmd, README-KBM,"
+Write-Host "          vodka.exe, vodka-launcher.exe, bindings.ini (ours), Bind-Editor.html, Start-VD.cmd, README-KBM,"
 Write-Host "          shader-replace and other official 0.7.7 files; Reflex 2 runtime: $warpNote"
 Write-Host "          key-cap icon pack: $icons"
 if ($kept) { Write-Host "Kept old: $($kept -join ', ')" }

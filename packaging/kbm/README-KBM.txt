@@ -40,6 +40,8 @@ Files
 -----
   vodka.exe                  the KBM build
   bindings.ini               the key layout (edit this)
+  Bind-Editor.html           the bind editor: double-click it, no install and
+                             no internet. See "Editing bindings.ini".
   bindings-vodka.ini         the original layout, for reference
   mandy-icons\keyboard.gfx   optional key-cap icon pack, NOT in the public
                              release. If you have it, keep it beside
@@ -136,6 +138,14 @@ Hotkeys
 
 Editing bindings.ini
 --------------------
+Easiest: open Bind-Editor.html (a double click, any browser, works offline).
+It shows every action on a keyboard and mouse by mode (on foot, aiming, car,
+bikes, boat, aircraft, minigames, menus) and flags clashes. Click "Open
+bindings.ini" (or drop the file on the page) to start from your own file, or
+pick "Custom" (this release's layout) or "VODKA 0.7.7 standard". Click a key
+slot, press the new key or mouse button, then "Download bindings.ini" and
+replace the file beside vodka.exe with it. Russian and English.
+
 bindings.ini is a plain text file: one "Name = Key" per line, several keys
 separated by commas, "none" to unbind. Examples:
   Headlights = L
