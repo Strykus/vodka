@@ -1,0 +1,4 @@
+# бильярд: стик только при прицеливании (нет LOOK_LR)
+0xeafad9ba !0xa987235f
+# underwater cable: turn left / right with the mouse (the stage's own stick control)
+0xa6b769e9

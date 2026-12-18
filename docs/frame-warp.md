@@ -10,7 +10,7 @@ Frame Warp stays off by default. Turn it on with `frame_warp = on` in `settings.
 - The camera controls, mirrored margins and field experiment adapt [tomk134's fw4 patch](https://github.com/tomk134/vodka-fw/tree/02792df2492a711c77b4903384f251dcb30741f6) for VODKA's presentation path.
 - The stick velocity predictor, the mouse slow-pan smoother, warp timing normalization, the slow-turn fade, the eased calibrator weight and the enabled-mode defaults are adapted from [tomk134/vodka-fw Build 21](https://github.com/tomk134/vodka-fw/blob/0ede3b2/patches/vodka-v0.7.3-framewarp.patch) (commit `0ede3b2`) by tomk134 (`tomgks#1371` on Fluxer). Both tomk134 sources are GPL-3.0-or-later, the same license as VODKA.
 
-VODKA keeps its own analytic rotation field, fence-leased mirrored margin, warp work lifetime and tag-failure policy instead of the Build 21 inline versions. It does not include Build 21's draw ahead, truekeys mouse hook or 6x DLSS-G. It also clears all predictor state after a camera cut, reset or missed present. Build 21 kept the stick rate across a missed present.
+VODKA keeps its own analytic rotation field, fence-leased mirrored margin, warp work lifetime and tag-failure policy instead of the Build 21 inline versions. It does not include Build 21's truekeys mouse hook or 6x DLSS-G. It also clears all predictor state after a camera cut, reset or missed present. Build 21 kept the stick rate across a missed present. The keyboard and mouse fork adds its own draw ahead on top of VODKA's predictor (`LARP_FRAME_WARP_AHEAD` below).
 
 ## Defaults and overrides
 
@@ -25,6 +25,7 @@ The defaults below apply once Frame Warp is on. Set environment overrides before
 | `LARP_FRAME_WARP_FG_FIELD` | 1 | With DLSS-G, tags a bidirectional distortion field so generation matches the warped picture to unwarped depth and motion vectors. Forces rotation only. `0`, `off`, `false` or `no` sends the warped picture without a field. |
 | `LARP_FRAME_WARP_MAX_DEG` | 1.9 | The reach in degrees (0.5 to 15). Overrides `frame_warp_reach`. |
 | `LARP_FRAME_WARP_INPUT_DELAY_MS` | 0 | Reads mouse input this many milliseconds before the warp (0 to 50). |
+| `LARP_FRAME_WARP_AHEAD` | 0.5 | Draw ahead: leads a turning mouse by this share of a native frame interval (0 to 2) on top of the predicted turn. `0` disables. There is no lead for a stopped mouse, a slow pan or with an input delay. Too high a value overshoots when a turn stops abruptly. The launcher's NVIDIA Reflex tab sets it. |
 | `LARP_FRAME_WARP_TRACE` | unset | `1` logs every frame's observed, predicted and applied turn. |
 
 At startup the log records the effective values in a `frame warp: effective tuning` line.

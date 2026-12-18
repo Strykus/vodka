@@ -1,0 +1,3 @@
+# generic=0: no general minigame rule; minigame=0: the mouse never becomes the right stick by itself (Alt still does)
+generic=0
+minigame=0

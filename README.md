@@ -1,5 +1,13 @@
 # VODKA
 
+> **VODKA 0.7.7-KBM, an unofficial keyboard and mouse fork.** This branch is [skuza-oss/vodka](https://github.com/skuza-oss/vodka) v0.7.7 plus:
+>
+> - keyboard and mouse play with on-screen key prompts and a ready `bindings.ini` (planes and helicopters included), see [docs/kbm](docs/kbm) and [packaging/kbm](packaging/kbm);
+> - NVIDIA Reflex 2 Frame Warp that keeps working with DLSS Frame Generation, plus draw ahead, set from the launcher's NVIDIA Reflex tab ([docs/frame-warp.md](docs/frame-warp.md));
+> - the open upstream fixes for flickering textures on NVIDIA, [#3894](https://github.com/skuza-oss/vodka/pull/3894) and [#3920](https://github.com/skuza-oss/vodka/pull/3920).
+>
+> Downloads are on the [Releases](https://github.com/Strykus/vodka/releases) page. Report problems with these additions here, not upstream. Everything below is the upstream README.
+
 **[💬 Join VODKA on Fluxer](https://fluxer.gg/KWtkSeP9)** · **[☕ Support on Ko-fi](https://ko-fi.com/skuza)**
 
 VODKA (by **skuza**) is a high-performance standalone Windows x64 fork of `larp`, an Xbox Series compatibility layer. It runs the title from a copy you supply and focuses on pushing rendered frame rates, VRAM stability, and effortless PC setup.
